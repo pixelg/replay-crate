@@ -1,9 +1,24 @@
 /** [start, end) character offsets into the text shown. */
 export type TextRange = [start: number, end: number]
 
+/**
+ * Letters `unaccent` folds that aren't a base letter plus accents, so stripping marks leaves them
+ * alone: "Bjørk" → "bjork", "Straße" → "strasse". Lowercase only (folding lowercases first).
+ */
+const LETTERS: Record<string, string> = {
+  ø: 'o', æ: 'ae', œ: 'oe', ß: 'ss', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ı: 'i', ħ: 'h', ŧ: 't', ŋ: 'n',
+  ĸ: 'q', ſ: 's', ŀ: 'l', ĳ: 'ij', ﬁ: 'fi', ﬂ: 'fl', ª: 'a', º: 'o',
+  '‐': '-', '–': '-', '—': '-', '‘': "'", '’': "'", '“': '"', '”': '"', '…': '...',
+}
+const LETTER = new RegExp(`[${Object.keys(LETTERS).join('')}]`, 'gu')
+
 /** Lowercase with accents stripped: "Beyoncé" → "beyonce". Matches Postgres's f_unaccent(lower()). */
 export function foldText(text: string): string {
-  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(LETTER, (letter) => LETTERS[letter]!)
 }
 
 /** Folded text plus, for each folded character, the index of the original character it came from. */

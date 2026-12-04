@@ -136,6 +136,25 @@ export function describeSearchIndexContract(
       expect(await ids('BEYONCE')).toEqual(['artist:beyonce'])
     })
 
+    it('folds letters that are more than an accent: ø, æ, ß', async () => {
+      await index.upsert([
+        doc({ type: 'artist', id: 'bjork', name: 'Bjørk', playCount: 1 }),
+        doc({ type: 'track', id: 'strasse', name: 'Straße', artists: ['Bjørk'], playCount: 1 }),
+      ])
+      await context.refresh?.()
+      expect(await ids('bjork', { types: ['artist'] })).toEqual(['artist:bjork'])
+      expect(await ids('Bjørk', { types: ['artist'] })).toEqual(['artist:bjork'])
+      expect(await ids('strasse')).toEqual(['track:strasse'])
+      expect(await ids('artist:bjørk', { types: ['track'] })).toEqual(['track:strasse'])
+      expect(await ids('"bjork"', { types: ['artist'] })).toEqual(['artist:bjork'])
+      // The library is shared by the cases after this one.
+      await index.remove([
+        { userId: 'u1', type: 'artist', id: 'bjork' },
+        { userId: 'u1', type: 'track', id: 'strasse' },
+      ])
+      await context.refresh?.()
+    })
+
     it('forgives a typo in a longer word', async () => {
       expect(await ids('smoth operator')).toEqual(['track:smooth'])
       expect(await ids('beyonse')).toEqual(['artist:beyonce'])
