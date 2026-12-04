@@ -2,6 +2,7 @@ import preview from '#storybook/preview'
 import { ApiError } from '@replay-crate/api-client'
 import { notFound } from '@tanstack/react-router'
 import { expect, within } from 'storybook/test'
+import { retryIn } from '../lib/describe-error.ts'
 import { LoginProblem } from '../lib/login-problem.ts'
 import { ErrorPage } from './error-page.tsx'
 
@@ -40,6 +41,26 @@ export const RateLimited = meta.story({
   play: async (context) => {
     await expectPage('Spotify needs a breather', 'Try again', 'api')(context)
     await expect(context.canvas.getByText(/in 30 seconds/)).toBeVisible()
+  },
+})
+
+/** Spotify can ask a development-mode app to wait most of a day: that reads in hours, not seconds. */
+export const RateLimitedForHours = meta.story({
+  args: { error: apiError(503, 'rate_limited', { retryAfter: 70_000 }) },
+  play: async (context) => {
+    await expectPage('Spotify needs a breather', 'Try again', 'api')(context)
+    await expect(context.canvas.getByText(/Try again in about 19 hours\./)).toBeVisible()
+  },
+})
+
+export const RateLimitedForMinutes = meta.story({
+  args: { error: apiError(429, 'rate_limited', { retryAfter: 720 }) },
+  play: async (context) => {
+    await expect(context.canvas.getByText(/Try again in 12 minutes\./)).toBeVisible()
+    // Every length reads in the unit that suits it.
+    await expect(
+      [1, 45, 89, 90, 3_599, 5_399, 5_400, 70_000].map(retryIn),
+    ).toEqual(['in 1 second', 'in 45 seconds', 'in 89 seconds', 'in 2 minutes', 'in 60 minutes', 'in 90 minutes', 'in about 2 hours', 'in about 19 hours'])
   },
 })
 

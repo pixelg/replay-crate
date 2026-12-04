@@ -51,6 +51,18 @@ function refusal(reason: string | null): string {
   }
 }
 
+const count = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`
+
+/**
+ * When to try again, from a Retry-After in seconds: "in 45 seconds", "in 12 minutes", "in about 19
+ * hours". Spotify can ask a development-mode app to wait most of a day.
+ */
+export function retryIn(seconds: number): string {
+  if (seconds < 90) return `in ${count(Math.max(1, Math.round(seconds)), 'second')}`
+  if (seconds < 90 * 60) return `in ${count(Math.round(seconds / 60), 'minute')}`
+  return `in about ${count(Math.round(seconds / 3600), 'hour')}`
+}
+
 /** Turns anything thrown into what the UI should say and offer. */
 export function describeError(error: unknown): ErrorDescription {
   if (error instanceof LoginProblem) {
@@ -114,7 +126,7 @@ export function describeError(error: unknown): ErrorDescription {
       return api('refused', "Spotify couldn't do that", refusal(error.reason), 'retry')
     }
     if (error.status === 429 || error.code === 'rate_limited') {
-      const wait = error.retryAfter ? `in ${error.retryAfter} seconds` : 'in a minute'
+      const wait = error.retryAfter ? retryIn(error.retryAfter) : 'in a minute'
       return api('rate_limited', 'Spotify needs a breather', `Spotify is limiting requests right now. Try again ${wait}.`, 'retry')
     }
     if (error.status === 0 || error.status === 502 || error.status === 503 || error.status === 504) {
