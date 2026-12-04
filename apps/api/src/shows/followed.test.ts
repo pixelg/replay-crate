@@ -101,7 +101,7 @@ describe('followed shows', () => {
 
     await ctx.db.update(schema.users).set({ scope: 'user-read-recently-played user-library-read' }).where(eq(schema.users.id, 'pixelg'))
     ctx.spotify.getMyShows.mockRejectedValueOnce(new SpotifyApiError(429, 'slow down', 300))
-    expect(await syncAllUsers(ctx.deps)).toEqual([{ userId: 'pixelg', inserted: 0 }])
+    expect((await syncAllUsers(ctx.deps)).users).toEqual([{ userId: 'pixelg', inserted: 0 }])
     expect(await pausedUntil(ctx.db, ctx.deps.now!())).toEqual(new Date(ctx.deps.now!().getTime() + 300_000))
   })
 

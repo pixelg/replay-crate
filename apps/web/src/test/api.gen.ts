@@ -2531,7 +2531,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description One result per connected user. */
+            /** @description One result per connected user synced. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2546,6 +2546,12 @@ export interface operations {
                             /** @enum {string} */
                             error: "reauth_required" | "failed";
                         })[];
+                        /**
+                         * Format: date-time
+                         * @description Spotify's Retry-After, when it stopped this round or kept it from starting (then `users` is empty and Spotify wasn't called).
+                         * @example 2026-09-21T12:00:00.000Z
+                         */
+                        pausedUntil: string | null;
                     };
                 };
             };
