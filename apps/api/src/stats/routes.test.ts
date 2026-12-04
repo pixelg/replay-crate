@@ -193,6 +193,22 @@ describe('stats', () => {
       ])
     })
 
+    it('counts a range in the local days the overview counts, not rolling hours', async () => {
+      // Seven rolling days reach back to 2026-09-14T12:00Z; seven local days start at midnight on the
+      // 15th, which in Los Angeles is 07:00Z. This play is in the 15th in UTC but the 14th there.
+      await ctx.db.insert(schema.plays).values({ userId: 'pixelg', trackId: 'other', playedAt: new Date('2026-09-15T05:00:00Z'), source: 'poll' })
+      for (const [tz, others] of [
+        ['UTC', 1],
+        ['America/Los_Angeles', 0],
+      ] as const) {
+        const overview = await json(await get(`/api/v1/stats/overview?range=7d&tz=${tz}`))
+        const top = await json(await get(`/api/v1/stats/top?type=tracks&range=7d&tz=${tz}`))
+        const played = top.items.reduce((sum: number, item: { plays: number }) => sum + item.plays, 0)
+        expect({ tz, played }).toEqual({ tz, played: overview.totals.plays })
+        expect({ tz, others: top.items.find((item: { id: string }) => item.id === 'other')?.plays ?? 0 }).toEqual({ tz, others })
+      }
+    })
+
     it('ranks within a calendar year or month', async () => {
       const june = await json(await get('/api/v1/stats/top?type=tracks&period=2026-06&tz=UTC'))
       expect(june).toMatchObject({ type: 'tracks', period: '2026-06', tz: 'UTC', metric: 'plays', limit: 10 })

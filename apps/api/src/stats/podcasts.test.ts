@@ -85,6 +85,22 @@ describe('podcast stats', () => {
     ])
   })
 
+  it('counts a range in the local days the overview counts, not rolling hours', async () => {
+    // Seven rolling days reach back to 2026-09-14T12:00Z; seven local days start at midnight on the
+    // 15th, which in Los Angeles is 07:00Z. This listen ends in the 15th in UTC but the 14th there.
+    await listen('a2', '2026-09-15T05:00:00Z', 20)
+    for (const [tz, minutes] of [
+      ['UTC', 25],
+      ['America/Los_Angeles', 5],
+    ] as const) {
+      const overview = await get(`/stats/podcasts/overview?range=7d&tz=${tz}`)
+      const top = await get(`/stats/podcasts/top?type=episodes&range=7d&tz=${tz}`)
+      const heard = top.items.reduce((sum: number, item: { minutes: number }) => sum + item.minutes, 0)
+      expect({ tz, heard }).toEqual({ tz, heard: overview.totals.minutes })
+      expect({ tz, minutes: top.items.find((item: { id: string }) => item.id === 'a2')?.minutes }).toEqual({ tz, minutes })
+    }
+  })
+
   it('has time per day for a year, and the years with listens', async () => {
     const body = await get('/stats/podcasts/calendar?year=2026&tz=UTC')
     expect(body.years).toEqual([2025, 2026])
