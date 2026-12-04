@@ -127,16 +127,24 @@ export async function enqueueEverything(deps: Pick<AppDeps, 'db'>, userId?: stri
 /**
  * Keeps the search index in step while the API runs: batches back to back while there's a
  * backlog (an import queues a document per play), a short poll otherwise, so a sync shows up in
- * search within seconds. Returns a function that stops it.
+ * search within seconds. Returns a function that stops it, resolving once a batch under way is
+ * written (the outbox rows it claimed are already gone, so a batch cut short loses them).
  */
 export function startSearchIndexer(
   deps: Pick<AppDeps, 'db' | 'search' | 'analytics'>,
   { idleMs = 3_000, busyPauseMs = 100, log = console }: { idleMs?: number; busyPauseMs?: number; log?: Logger } = {},
-): () => void {
+): () => Promise<void> {
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
+  let current: Promise<void> | undefined
 
-  async function loop() {
+  function loop() {
+    current = round().finally(() => {
+      current = undefined
+    })
+  }
+
+  async function round() {
     let wait = idleMs
     try {
       const result = await drainSearchOutbox(deps)
@@ -151,9 +159,10 @@ export function startSearchIndexer(
   }
 
   timer = setTimeout(loop, busyPauseMs)
-  return () => {
+  return async () => {
     stopped = true
     clearTimeout(timer)
+    await current
   }
 }
 

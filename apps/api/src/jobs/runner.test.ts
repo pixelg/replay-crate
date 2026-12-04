@@ -9,7 +9,7 @@ import { startJobRunner, startJobRunners } from './runner.ts'
 // Real (short) timers, as in the scheduler's tests: PGlite needs the real event loop.
 describe('job runner', () => {
   let ctx: Awaited<ReturnType<typeof createTestContext>>
-  const stops: Array<() => void> = []
+  const stops: Array<() => Promise<void>> = []
   const logFor = () => ({ info: vi.fn<(message: string) => void>(), error: vi.fn<(message: string, error: unknown) => void>() })
   const start = (holder: string, log = logFor()) => {
     stops.push(startJobRunner(ctx.deps, { holder, idleMs: 20, busyPauseMs: 10, log }))
@@ -22,7 +22,7 @@ describe('job runner', () => {
     await ctx.login()
   })
   afterEach(async () => {
-    for (const stop of stops.splice(0)) stop()
+    await Promise.all(stops.splice(0).map((stop) => stop()))
     await ctx.close()
   })
 
@@ -47,7 +47,7 @@ describe('job runner', () => {
     const second = start('serve')
     await vi.waitFor(() => expect(second.info).toHaveBeenCalledWith(expect.stringContaining('standing by')))
 
-    stops.shift()!() // dev closes, handing the lease on
+    await stops.shift()!() // dev closes, handing the lease on
     ctx.library.remember([track('late')])
     await enqueue(ctx.db, trackJobs(['late']), ctx.deps.now!())
     await vi.waitFor(() => expect(second.info).toHaveBeenCalledWith('[jobs] running background jobs'), { timeout: 5_000 })

@@ -31,3 +31,41 @@ export async function releaseLease(db: Db, name: string, holder: string): Promis
   await db.delete(workerLeases).where(and(eq(workerLeases.name, name), eq(workerLeases.holder, holder)))
 }
 
+
+/** A background loop's hold on one lease: `hold()` every round, `release()` once when the loop stops. */
+export type LeaseKeeper = {
+  /** Whether the last `hold()` got the lease (undefined before the first). */
+  readonly holding: boolean | undefined
+  /** Takes or renews the lease; false once `release()` has been called. */
+  hold(ttlMs: number, now?: Date): Promise<boolean>
+  /** Gives the lease up, waiting for a `hold()` under way first, so it can't take the lease back after. Never rejects. */
+  release(): Promise<void>
+}
+
+export function leaseKeeper(db: Db, name: string, holder: string): LeaseKeeper {
+  let holding: boolean | undefined
+  let pending: Promise<boolean> | undefined
+  let released = false
+  return {
+    get holding() {
+      return holding
+    },
+    async hold(ttlMs, now) {
+      if (released) return false
+      pending = holdLease(db, name, holder, ttlMs, now)
+      try {
+        holding = await pending
+      } finally {
+        pending = undefined
+      }
+      return holding && !released
+    },
+    async release() {
+      released = true
+      await pending?.catch(() => false)
+      if (!holding) return
+      holding = false
+      await releaseLease(db, name, holder).catch(() => {})
+    },
+  }
+}

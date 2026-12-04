@@ -3,6 +3,7 @@ import { serve } from '@hono/node-server'
 import { createDb } from '@replay-crate/db'
 import { ENV } from 'varlock/env'
 import { createTokenCipher } from './lib/crypto.ts'
+import { closeServer, exitGracefully } from './lib/shutdown.ts'
 import { createServer } from './server.ts'
 import { createSpotifyGateway } from './spotify/gateway.ts'
 import { safeBudget } from './jobs/budget.ts'
@@ -32,20 +33,25 @@ const deps = {
 
 const server = createServer(deps, { webDistDir: ENV.WEB_DIST_DIR })
 
-serve({ fetch: server.fetch, hostname: '127.0.0.1', port: ENV.API_PORT }, (info) => {
+const http = serve({ fetch: server.fetch, hostname: '127.0.0.1', port: ENV.API_PORT }, (info) => {
   const serving = ENV.WEB_DIST_DIR ? `app + API from ${ENV.WEB_DIST_DIR}` : 'API'
   console.log(`Replay Crate ${serving} on http://${info.address}:${info.port}`)
 })
 
+// On SIGTERM (systemctl restart, `pnpm dev` reloading) or Ctrl-C: stop the background work and give
+// its leases up, so the next process takes over at once rather than when they lapse.
+const shutdownSteps: Array<() => Promise<void>> = [() => closeServer(http)]
+exitGracefully(shutdownSteps)
+
 if (ENV.SYNC_INTERVAL_MINUTES > 0) {
-  startSyncScheduler(deps, { intervalMs: ENV.SYNC_INTERVAL_MINUTES * 60_000 })
+  shutdownSteps.push(startSyncScheduler(deps, { intervalMs: ENV.SYNC_INTERVAL_MINUTES * 60_000 }))
   console.log(`Syncing recently played every ${ENV.SYNC_INTERVAL_MINUTES} minutes`)
 }
 // Podcast episodes never show up in recently played: watch the players for them. A `pnpm dev`
 // that reloaded after the schema gained the setting has none, so it falls back to the default.
 const watchSeconds = ENV.PLAYER_WATCH_SECONDS ?? 120
 if (watchSeconds > 0) {
-  startPlayerWatch(deps, { intervalMs: watchSeconds * 1000 })
+  shutdownSteps.push(startPlayerWatch(deps, { intervalMs: watchSeconds * 1000 }))
   console.log(`Watching players for podcast episodes every ${watchSeconds} seconds`)
 }
 
@@ -53,7 +59,7 @@ if (watchSeconds > 0) {
 // daily budget, and artists' genres from Last.fm and MusicBrainz. A missing setting (a `pnpm dev`
 // that reloaded after the schema gained it) falls back to the default.
 const budget = safeBudget({ perDay: ENV.JOB_CALLS_PER_DAY, burst: 200 })
-startJobRunners(deps, { spotifyBudget: budget })
+shutdownSteps.push(startJobRunners(deps, { spotifyBudget: budget }))
 console.log(`Background Spotify calls: up to ${budget.perDay} a day, ${budget.burst} at once`)
 console.log(`Genres: ${deps.lastfm ? 'Last.fm, then MusicBrainz' : 'MusicBrainz (set LASTFM_API_KEY to try Last.fm first)'}`)
 // Keeps the search index in step with what syncs and imports write.
@@ -77,4 +83,4 @@ if (isElastic(deps.search)) {
   }
 }
 console.log(`Search: ${deps.search.engine}`)
-startSearchIndexer(deps)
+shutdownSteps.push(startSearchIndexer(deps))

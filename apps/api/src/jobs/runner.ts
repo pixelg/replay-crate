@@ -1,7 +1,7 @@
 import type { AppDeps } from '../deps.ts'
 import { enqueueGenreLookups } from '../genres/jobs.ts'
 import type { Api, CallBudget } from './budget.ts'
-import { holdLease, PROCESS_ID, releaseLease } from './lease.ts'
+import { leaseKeeper, PROCESS_ID } from './lease.ts'
 import { LANES, runJobs } from './queue.ts'
 
 type Logger = Pick<Console, 'info' | 'error'>
@@ -31,7 +31,7 @@ type RunnerOptions = {
  * there's a backlog (an import can queue thousands of tracks), a slow poll when it's empty, and
  * the API's Retry-After when rate-limited. Only one process runs a lane at a time: with
  * `pnpm dev` and the serve service both up, the other stands by and takes over if this one
- * stops. Returns a function that stops it (and hands the lease on).
+ * stops. Returns a function that stops it and resolves once the lease is handed on.
  */
 export function startJobRunner(
   deps: AppDeps,
@@ -44,21 +44,20 @@ export function startJobRunner(
     log = console,
     beforeRun,
   }: RunnerOptions & { api?: Api } = {},
-): () => void {
-  const lease = leaseFor(api)
+): () => Promise<void> {
+  const lease = leaseKeeper(deps.db, leaseFor(api), holder)
   const tag = api === 'spotify' ? '[jobs]' : `[jobs:${api}]`
   let stopped = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  let holding: boolean | undefined
   let pausedUntil = 0
   let loggedPause = 0
 
   async function loop() {
     let wait = idleMs
     try {
-      const held = await holdLease(deps.db, lease, holder, LEASE_MS, deps.now?.())
-      if (held !== holding) log.info(held ? `${tag} running background jobs` : `${tag} another process runs background jobs; standing by`)
-      holding = held
+      const was = lease.holding
+      const held = await lease.hold(LEASE_MS, deps.now?.())
+      if (!stopped && held !== was) log.info(held ? `${tag} running background jobs` : `${tag} another process runs background jobs; standing by`)
       if (held && Date.now() >= pausedUntil) {
         await beforeRun?.()
         const result = await runJobs(deps, { api, budget })
@@ -91,22 +90,24 @@ export function startJobRunner(
   return () => {
     stopped = true
     clearTimeout(timer)
-    if (holding) void releaseLease(deps.db, lease, holder).catch(() => {})
+    return lease.release()
   }
 }
 
 /**
  * Starts a runner per API: Spotify's always, and the genre lanes when their gateway is there
  * (Last.fm needs an API key). The first genre lane tops the queue up with artists that need
- * genres before each round. Returns a function that stops them all.
+ * genres before each round. Returns a function that stops them all and resolves once their leases are handed on.
  */
 export function startJobRunners(
   deps: AppDeps,
   { spotifyBudget, ...options }: Omit<RunnerOptions, 'budget' | 'beforeRun'> & { spotifyBudget?: CallBudget } = {},
-): () => void {
+): () => Promise<void> {
   const sweep = () => enqueueGenreLookups(deps)
   const stops = [startJobRunner(deps, { ...options, api: 'spotify', budget: spotifyBudget })]
   if (deps.lastfm) stops.push(startJobRunner(deps, { ...options, api: 'lastfm', beforeRun: sweep }))
   if (deps.musicbrainz) stops.push(startJobRunner(deps, { ...options, api: 'musicbrainz', beforeRun: deps.lastfm ? undefined : sweep }))
-  return () => stops.forEach((stop) => stop())
+  return async () => {
+    await Promise.all(stops.map((stop) => stop()))
+  }
 }

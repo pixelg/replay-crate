@@ -11,7 +11,7 @@ const MIN = 60_000
 // Real (short) timers, as in the sync scheduler's tests: PGlite needs the real event loop.
 describe('player watch', () => {
   let ctx: Awaited<ReturnType<typeof createTestContext>>
-  let stop = () => {}
+  let stop: () => unknown = () => {}
   const log = { info: vi.fn<(message: string) => void>(), error: vi.fn<(message: string, error: unknown) => void>() }
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
   const talk = episode('talk', { durationMs: 60 * MIN })
@@ -25,7 +25,7 @@ describe('player watch', () => {
     log.error.mockClear()
   })
   afterEach(async () => {
-    stop()
+    await stop()
     await ctx.close()
   })
 
@@ -66,7 +66,7 @@ describe('player watch', () => {
       await vi.waitFor(() => expect(other.info).toHaveBeenCalledWith('[watch] another process watches the players; standing by'))
       expect(log.info).not.toHaveBeenCalledWith(expect.stringMatching(/standing by/))
     } finally {
-      stopOther()
+      await stopOther()
     }
   })
 

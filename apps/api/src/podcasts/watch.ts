@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm'
 import { missingScopes } from '../auth/me.ts'
 import type { AppDeps } from '../deps.ts'
 import { pausedUntil, pauseSpotify } from '../jobs/budget.ts'
-import { holdLease, PROCESS_ID, releaseLease } from '../jobs/lease.ts'
+import { leaseKeeper, PROCESS_ID } from '../jobs/lease.ts'
 import { getAccessToken, ReauthRequiredError } from '../spotify/access-token.ts'
 import { recordObservation } from './listens.ts'
 
@@ -60,7 +60,8 @@ export async function watchAllUsers(deps: AppDeps, { freshMs }: { freshMs: numbe
  * Runs `watchAllUsers` every `intervalMs` while the API is up, so episode listens are recorded
  * with no browser open (Spotify's recently-played leaves episodes out). Like the sync scheduler it
  * holds a lease, so with `pnpm dev` and the serve service both up only one process watches, waits
- * out Spotify's Retry-After, and never overlaps a slow round. Returns a function that stops it.
+ * out Spotify's Retry-After, and never overlaps a slow round. Returns a function that stops it and
+ * resolves once the lease is given up.
  */
 export function startPlayerWatch(
   deps: AppDeps,
@@ -70,19 +71,19 @@ export function startPlayerWatch(
     holder = PROCESS_ID,
     log = console,
   }: { intervalMs: number; firstRunAfterMs?: number; holder?: string; log?: Logger },
-): () => void {
+): () => Promise<void> {
   let running = false
   let stopped = false
-  let holding: boolean | undefined
+  const lease = leaseKeeper(deps.db, WATCH_LEASE, holder)
 
   async function tick() {
     if (running) return
     running = true
     try {
       const now = deps.now?.() ?? new Date()
-      const held = await holdLease(deps.db, WATCH_LEASE, holder, intervalMs * 2, now)
-      if (held !== holding && !held) log.info('[watch] another process watches the players; standing by')
-      holding = held
+      const was = lease.holding
+      const held = await lease.hold(intervalMs * 2, now)
+      if (!lease.holding && was !== false) log.info('[watch] another process watches the players; standing by')
       // Stopped while the lease was being taken: don't start a round.
       if (!held || stopped || (await pausedUntil(deps.db, now))) return
       // The app polls every few seconds while it's open; a look it took this recently means it's still there.
@@ -100,6 +101,6 @@ export function startPlayerWatch(
     stopped = true
     clearTimeout(first)
     clearInterval(timer)
-    if (holding) void releaseLease(deps.db, WATCH_LEASE, holder).catch(() => {})
+    return lease.release()
   }
 }

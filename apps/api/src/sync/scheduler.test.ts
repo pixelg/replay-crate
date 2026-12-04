@@ -3,13 +3,14 @@ import { createTestContext, play, track } from '../testing.ts'
 import { SpotifyApiError } from '@replay-crate/spotify'
 import { pauseSpotify, pausedUntil } from '../jobs/budget.ts'
 import { syncAllUsers } from './all-users.ts'
-import { startSyncScheduler } from './scheduler.ts'
+import { holdLease } from '../jobs/lease.ts'
+import { startSyncScheduler, SYNC_LEASE } from './scheduler.ts'
 
 // Real (short) timers: the scheduler's work runs against PGlite, which needs the real
 // event loop, so fake timers would freeze it.
 describe('scheduled sync', () => {
   let ctx: Awaited<ReturnType<typeof createTestContext>>
-  let stop = () => {}
+  let stop: () => unknown = () => {}
   const log = { info: vi.fn<(message: string) => void>(), error: vi.fn<(message: string, error: unknown) => void>() }
   const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -20,7 +21,7 @@ describe('scheduled sync', () => {
     log.error.mockClear()
   })
   afterEach(async () => {
-    stop()
+    await stop()
     await ctx.close()
   })
 
@@ -43,6 +44,14 @@ describe('scheduled sync', () => {
     expect(ctx.spotify.getRecentlyPlayed).toHaveBeenCalledTimes(callsWhenStopped)
   })
 
+  it('gives the sync lease up once stopped, so another process takes over at once', async () => {
+    stop = startSyncScheduler(ctx.deps, { intervalMs: 60_000, firstRunAfterMs: 0, holder: 'dev', log })
+    await vi.waitFor(() => expect(log.info).toHaveBeenCalledWith('[sync] 1 user(s), 0 new play(s)'))
+    expect(await holdLease(ctx.db, SYNC_LEASE, 'serve', 60_000, ctx.deps.now!())).toBe(false)
+    await stop()
+    expect(await holdLease(ctx.db, SYNC_LEASE, 'serve', 60_000, ctx.deps.now!())).toBe(true)
+  })
+
   it('syncs from one process only when two are up (dev and serve)', async () => {
     const other = { info: vi.fn<(message: string) => void>(), error: vi.fn<(message: string, error: unknown) => void>() }
     stop = startSyncScheduler(ctx.deps, { intervalMs: 100, firstRunAfterMs: 0, holder: 'dev', log })
@@ -55,7 +64,7 @@ describe('scheduled sync', () => {
       expect(other.info).toHaveBeenCalledWith('[sync] another process runs the scheduled sync; standing by')
       expect(other.info).not.toHaveBeenCalledWith(expect.stringMatching(/^\[sync\] 1 user/))
     } finally {
-      stopOther()
+      await stopOther()
     }
   })
 

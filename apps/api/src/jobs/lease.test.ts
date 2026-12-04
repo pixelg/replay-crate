@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createTestContext } from '../testing.ts'
-import { holdLease, releaseLease } from './lease.ts'
+import { holdLease, leaseKeeper, releaseLease } from './lease.ts'
 
 describe('worker leases', () => {
   let ctx: Awaited<ReturnType<typeof createTestContext>>
@@ -45,5 +45,33 @@ describe('worker leases', () => {
   it('has one winner when both ask at once', async () => {
     const results = await Promise.all(['dev', 'serve', 'other'].map(hold))
     expect(results.filter(Boolean)).toHaveLength(1)
+  })
+
+  describe('a keeper', () => {
+    it('gives the lease up when released, and never takes it again', async () => {
+      const dev = leaseKeeper(ctx.db, 'jobs', 'dev')
+      expect(await dev.hold(MINUTE, ctx.deps.now!())).toBe(true)
+      expect(await hold('serve')).toBe(false)
+      await dev.release()
+      expect(await dev.hold(MINUTE, ctx.deps.now!())).toBe(false)
+      expect(await hold('serve')).toBe(true)
+    })
+
+    it("gives up a lease it was still taking when released", async () => {
+      const dev = leaseKeeper(ctx.db, 'jobs', 'dev')
+      const taking = dev.hold(MINUTE, ctx.deps.now!())
+      await dev.release()
+      // The round that was taking it doesn't go ahead, and the lease is free.
+      expect(await taking).toBe(false)
+      expect(await hold('serve')).toBe(true)
+    })
+
+    it("leaves another holder's lease alone", async () => {
+      expect(await hold('serve')).toBe(true)
+      const dev = leaseKeeper(ctx.db, 'jobs', 'dev')
+      expect(await dev.hold(MINUTE, ctx.deps.now!())).toBe(false)
+      await dev.release()
+      expect(await hold('dev')).toBe(false)
+    })
   })
 })
