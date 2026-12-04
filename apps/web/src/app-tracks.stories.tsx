@@ -512,6 +512,8 @@ export const TracksPageSize = meta.story({
     await expect(localStorage.getItem('rc:page-size:tracks')).toBe('10')
 
     // All: one list with "Load more", and no page links.
+    // Wait out the closing popup, or its option is picked while it takes no clicks.
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
     await userEvent.click(main.getByRole('combobox', { name: 'Per page' }))
     await userEvent.click(await screen.findByRole('option', { name: 'All' }))
     await expect(await main.findByRole('link', { name: 'Crate Cut 23' })).toBeVisible()

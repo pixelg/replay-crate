@@ -270,7 +270,8 @@ export const StatsKeepTheirRangeAcrossModes = meta.story({
     await userEvent.click(within(await canvas.findByRole('complementary')).getByRole('button', { name: 'Podcasts' }))
     await expect(await main.findByText('What you listened to')).toBeVisible()
     await expect(router?.state.location.search).toMatchObject({ range: '90d' })
-    await expect(main.getByText('Top shows')).toBeVisible()
+    // The page turns before its loader is done, so the top list can follow the chart.
+    await expect(await main.findByText('Top shows')).toBeVisible()
   },
 })
 
