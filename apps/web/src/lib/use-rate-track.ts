@@ -3,6 +3,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import { toast } from 'sonner'
 import { api } from './api.ts'
 import { describeError } from './describe-error.ts'
+import { justPlayedRating, rateJustPlayed } from './just-played.ts'
 
 /**
  * `data` with `rating` set on every object that is this track (or episode; Spotify's ids never clash): anything with its `id` and a
@@ -118,9 +119,12 @@ function useRate(name: string, save: (api: ApiClient, id: string, rating: number
         previous = findRating(query.state.data, trackId)
         if (previous !== undefined) break
       }
+      previous ??= justPlayedRating(trackId)
       const id = ++sent
       latest.set(trackId, id)
       rewriteCache(queryClient, (_, data) => withRating(data, trackId, rating))
+      // History's just-played rows live outside the cache.
+      rateJustPlayed(trackId, rating)
       return { previous, id }
     },
     onError: (error, { trackId }, context) => {
@@ -128,6 +132,7 @@ function useRate(name: string, save: (api: ApiClient, id: string, rating: number
       // everything else in the cache may be newer than when this started.
       if (context && context.previous !== undefined && latest.get(trackId) === context.id) {
         rewriteCache(queryClient, (_, data) => withRating(data, trackId, context.previous!))
+        rateJustPlayed(trackId, context.previous)
       }
       const { title, message } = describeError(error)
       toast.error(title, { description: message })

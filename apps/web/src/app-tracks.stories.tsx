@@ -1,7 +1,8 @@
 import preview from '#storybook/preview'
 import { HttpResponse } from 'msw'
 import { expect, fn, screen, waitFor, within } from 'storybook/test'
-import { libraryPage, manyTracks, trackPlaysOverTime } from './test/fixtures.ts'
+import { addJustPlayed } from './lib/just-played.ts'
+import { libraryPage, manyTracks, plays, trackPlaysOverTime } from './test/fixtures.ts'
 import { defaultHandlers, http, pageBy } from './test/handlers.ts'
 import { App } from './test/app-story.tsx'
 import { playerRequests, preloadRoutes, recordPlays, requests, rowNames, rowsOf } from './test/app-story-helpers.ts'
@@ -398,6 +399,56 @@ export const RatingFailureRollsBack = meta.story({
     const toast = await screen.findByText('Something went wrong on the server')
     await waitFor(() => expect(toast).toBeVisible())
     await waitFor(() => expect(ratingsShown(canvas, 'Sunday Morning Static')).toEqual([null]))
+  },
+})
+
+/**
+ * Brass Monkey Business just ended, played from its single (another copy of the recording), so
+ * History shows it under Today from the just-played store until its play is synced.
+ */
+const addJustPlayedCopy = () => {
+  const played = plays.find((play) => play.track.id === 't1')!
+  addJustPlayed({
+    play: { ...played, playedAt: new Date().toISOString(), track: { ...played.track, id: 't1-single' } },
+    recordingId: 't1',
+    startedAt: Date.now(),
+  })
+}
+
+export const RatingReachesJustPlayed = meta.story({
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  beforeEach({ msw }) {
+    msw.use(...recordRatings(2_000))
+    addJustPlayedCopy()
+  },
+  play: async ({ canvas, userEvent }) => {
+    // The header player, History's now-playing row, the just-played copy and two plays.
+    await waitFor(() => expect(ratingsShown(canvas, 'Brass Monkey Business')).toEqual([4, 4, 4, 4, 4]))
+    const main = within(canvas.getByRole('main'))
+    const nowPlayingRow = main.getAllByRole('radiogroup', { name: 'Rating for Brass Monkey Business' })[0]!
+    await userEvent.click(within(nowPlayingRow).getByRole('radio', { name: '2 stars' }))
+    // The just-played row changes with the rest, before the (slow) API answers.
+    await expect(ratingsShown(canvas, 'Brass Monkey Business')).toEqual([2, 2, 2, 2, 2])
+    await waitFor(() => expect(ratingRequests).toHaveBeenCalledWith('put', 't1', 2))
+  },
+})
+
+export const RatingJustPlayedFailureRollsBack = meta.story({
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  beforeEach({ msw }) {
+    msw.use(...recordRatings(1_000, 500))
+    addJustPlayedCopy()
+  },
+  play: async ({ canvas, userEvent }) => {
+    const main = within(await canvas.findByRole('main'))
+    await waitFor(() => expect(ratingsShown(main, 'Brass Monkey Business')).toEqual([4, 4, 4, 4]))
+    // Under Today, the just-played copy heads the plays.
+    const justPlayedRow = main.getAllByRole('radiogroup', { name: 'Rating for Brass Monkey Business' })[1]!
+    await userEvent.click(within(justPlayedRow).getByRole('radio', { name: '5 stars' }))
+    await expect(ratingsShown(main, 'Brass Monkey Business')).toEqual([4, 5, 4, 4])
+    await waitFor(() => expect(ratingRequests).toHaveBeenCalledWith('put', 't1-single', 5))
+    await expect(await screen.findByText('Something went wrong on the server')).toBeInTheDocument()
+    await waitFor(() => expect(ratingsShown(main, 'Brass Monkey Business')).toEqual([4, 4, 4, 4]))
   },
 })
 
