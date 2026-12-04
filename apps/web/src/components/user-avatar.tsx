@@ -7,11 +7,15 @@ export function UserAvatar({ user, className }: { user: Me; className?: string }
   return user.imageUrl ? (
     <img src={user.imageUrl} alt="" className={cn('rounded-full object-cover', className)} />
   ) : (
+    // The initial is a picture, not part of any label, so it's generated content: as text it would
+    // be visible text that the account menu's name has to contain (axe label-content-name-mismatch).
     <span
       aria-hidden
-      className={cn('flex items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground', className)}
-    >
-      {name.charAt(0).toUpperCase()}
-    </span>
+      data-initial={name.charAt(0).toUpperCase()}
+      className={cn(
+        'flex items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground before:content-[attr(data-initial)]',
+        className,
+      )}
+    />
   )
 }

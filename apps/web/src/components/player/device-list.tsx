@@ -54,7 +54,7 @@ export function DeviceList({
                     variant="secondary"
                     disabled={device.isRestricted}
                     onClick={() => onPlayHere(device.id!)}
-                    aria-label={`Play on ${device.name}`}
+                    aria-label={`Play here: ${device.name}`}
                   >
                     Play here
                   </Button>
@@ -86,7 +86,7 @@ export function DeviceList({
                     {refusal && refusal.deviceId === device.id && <RefusalMessage device={device} error={refusal.error} />}
                   </div>
                   {device.id && (
-                    <Button size="sm" variant="ghost" onClick={() => onPlayHere(device.id!)} aria-label={`Try playing on ${device.name}`}>
+                    <Button size="sm" variant="ghost" onClick={() => onPlayHere(device.id!)} aria-label={`Try here: ${device.name}`}>
                       Try here
                     </Button>
                   )}

@@ -22,7 +22,11 @@ export type TimelineLinkProps = {
  */
 export type TimelineLink = (month: string | null, props: TimelineLinkProps) => ReactElement
 
-const plays = (count: number) => `${count.toLocaleString()} ${count === 1 ? 'play' : 'plays'}`
+/**
+ * A row's name starts with what it shows, count and all, so saying what's on screen finds it
+ * (WCAG 2.5.3): "2019 9.1K plays", "Mar 850 plays in 2019".
+ */
+const rowName = (label: string, count: number) => `${label} ${formatCompact(count)} ${count === 1 ? 'play' : 'plays'}`
 
 /** A small bar for a count, as a share of the largest; the count itself is in the row's name. */
 function Bar({ share, active }: { share: number; active: boolean }) {
@@ -97,12 +101,13 @@ export function TimelineRail({
                 type="button"
                 aria-expanded={expanded}
                 aria-controls={`timeline-${year.year}`}
-                aria-label={`${year.year}, ${plays(year.plays)}`}
+                aria-label={rowName(year.year, year.plays)}
                 onClick={() => toggle(year.year)}
                 className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
               >
                 <ChevronRight aria-hidden className={cn('size-3.5 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-90')} />
                 <span className={cn('tabular-nums', year.year === currentYear && 'text-primary')}>{year.year}</span>
+                {' '}
                 <Bar share={year.plays / maxYear} active={year.year === currentYear} />
                 <span aria-hidden className="w-8 text-right text-xs font-normal text-muted-foreground tabular-nums">
                   {formatCompact(year.plays)}
@@ -113,13 +118,14 @@ export function TimelineRail({
                   {year.months.map((month) => (
                     <li key={month.month}>
                       {linkTo(month.month, {
-                        'aria-label': `${formatMonth(month.month)}, ${plays(month.plays)}`,
+                        'aria-label': `${rowName(formatMonth(month.month, 'short'), month.plays)} in ${year.year}`,
                         'data-in-view': month.month === current,
                         className:
                           'flex items-center gap-1.5 rounded-md py-1 pr-2 pl-7 text-muted-foreground hover:bg-muted hover:text-foreground data-[in-view=true]:bg-accent data-[in-view=true]:font-medium data-[in-view=true]:text-foreground',
                         children: (
                           <>
                             <span className="w-8 shrink-0">{formatMonth(month.month, 'short')}</span>
+                            {' '}
                             <Bar share={month.plays / busiest} active={month.month === current} />
                             <span className="w-8 text-right text-xs tabular-nums">{formatCompact(month.plays)}</span>
                           </>

@@ -158,12 +158,12 @@ export const HistoryTimelineJumpsToAMonth = meta.story({
     await expect(await main.findByRole('heading', { name: 'Today' })).toBeVisible()
     // In the drawer: this year open, and this month marked as the one being read.
     let drawer = await openTimeline(main, userEvent)
-    const thisMonth = new RegExp(`^${formatMonth(monthOf(new Date()))}, `)
+    const thisMonth = new RegExp(`^${formatMonth(monthOf(new Date()), 'short')} .+ in ${new Date().getFullYear()}$`)
     await waitFor(() => expect(drawer.getByRole('link', { name: thisMonth })).toHaveAttribute('data-in-view', 'true'))
-    await expect(drawer.getByRole('button', { name: /^2019, / })).toHaveAttribute('aria-expanded', 'false')
+    await expect(drawer.getByRole('button', { name: /^2019 / })).toHaveAttribute('aria-expanded', 'false')
 
-    await userEvent.click(drawer.getByRole('button', { name: /^2019, / }))
-    await userEvent.click(drawer.getByRole('link', { name: /^March 2019, / }))
+    await userEvent.click(drawer.getByRole('button', { name: /^2019 / }))
+    await userEvent.click(drawer.getByRole('link', { name: /^Mar .+ in 2019$/ }))
     await timelineClosed()
     // Just March, its latest plays first, in numbered pages.
     await expect(await main.findByRole('link', { name: 'Old Favourite 01' })).toBeVisible()
@@ -171,7 +171,7 @@ export const HistoryTimelineJumpsToAMonth = meta.story({
     await expect(main.getByRole('heading', { name: /^March 2019 · [\d,]+ plays$/ })).toBeVisible()
     await expect(main.getByRole('combobox', { name: 'Per page' })).toBeVisible()
     drawer = await openTimeline(main, userEvent)
-    await waitFor(() => expect(drawer.getByRole('link', { name: /^March 2019, / })).toHaveAttribute('data-in-view', 'true'))
+    await waitFor(() => expect(drawer.getByRole('link', { name: /^Mar .+ in 2019$/ })).toHaveAttribute('data-in-view', 'true'))
     await userEvent.keyboard('{Escape}')
     await timelineClosed()
     // The past isn't headed by what's playing now.
@@ -266,8 +266,8 @@ export const HistoryJumpOnPhone = meta.story({
     await expect(await main.findByRole('heading', { name: 'Today' })).toBeVisible()
     // The same drawer, as a bottom sheet.
     const drawer = await openTimeline(main, userEvent)
-    await userEvent.click(drawer.getByRole('button', { name: /^2019, / }))
-    await userEvent.click(drawer.getByRole('link', { name: /^March 2019, / }))
+    await userEvent.click(drawer.getByRole('button', { name: /^2019 / }))
+    await userEvent.click(drawer.getByRole('link', { name: /^Mar .+ in 2019$/ }))
     await expect(await main.findByRole('link', { name: 'Old Favourite 01' })).toBeVisible()
     await timelineClosed()
     await expect(main.getByRole('heading', { name: /^March 2019/ })).toBeVisible()
