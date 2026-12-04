@@ -206,6 +206,23 @@ describe('playlist management', () => {
       expect(await json(res)).toEqual({ error: 'not_found' })
     })
 
+    it("refuses moves in someone else's playlist the user only follows, unless it's collaborative (#387)", async () => {
+      await ctx.db.update(schema.playlists).set({ ownerId: 'someone-else' }).where(eq(schema.playlists.id, 'road'))
+      for (const res of [
+        await send('PUT', '/api/v1/playlists/road/items/move', { from: 0, to: 2 }),
+        await send('POST', '/api/v1/playlists/road/moves/retry'),
+      ]) {
+        expect(res.status).toBe(403)
+        expect(await json(res)).toMatchObject({ error: 'forbidden' })
+      }
+      expect(await storedOrder('road')).toEqual(['a', 'b', 'c', 'd'])
+      expect(await unsent('road')).toBeNull()
+
+      await ctx.db.update(schema.playlists).set({ collaborative: true }).where(eq(schema.playlists.id, 'road'))
+      expect((await send('PUT', '/api/v1/playlists/road/items/move', { from: 0, to: 2 })).status).toBe(200)
+      expect(await storedOrder('road')).toEqual(['b', 'c', 'a', 'd'])
+    })
+
     it('reports Spotify refusing the change as forbidden', async () => {
       ctx.spotify.addPlaylistItems.mockRejectedValueOnce(new SpotifyApiError(403, 'not a collaborator'))
       const res = await send('POST', '/api/v1/playlists/road/items', { trackIds: ['x'] })

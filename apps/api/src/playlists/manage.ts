@@ -19,6 +19,14 @@ export class PlaylistNotEditableError extends Error {
   }
 }
 
+/** In the user's library, but neither theirs nor collaborative: Spotify won't take their changes. */
+export class PlaylistNotOwnedError extends Error {
+  constructor(playlistId: string) {
+    super(`Playlist ${playlistId} is neither this user's own nor collaborative`)
+    this.name = 'PlaylistNotOwnedError'
+  }
+}
+
 export const trackUri = (trackId: string) => `spotify:track:${trackId}`
 export const episodeUri = (episodeId: string) => `spotify:episode:${episodeId}`
 
@@ -113,13 +121,13 @@ export const removeTracks = (deps: AppDeps, userId: string, playlistId: string, 
 
 /** Moves the item at `from` so it ends up at index `to` (both are Spotify positions): saved now, sent to Spotify after. */
 export async function moveItem(deps: AppDeps, userId: string, playlistId: string, from: number, to: number): Promise<void> {
-  await requireInLibrary(deps, userId, playlistId)
+  await requireEditable(deps, userId, playlistId)
   await saveMove(deps, userId, playlistId, from, to)
 }
 
 /** Sends the moves Spotify refused again. */
 export async function retryUnsentMoves(deps: AppDeps, userId: string, playlistId: string): Promise<void> {
-  await requireInLibrary(deps, userId, playlistId)
+  await requireEditable(deps, userId, playlistId)
   await retryMoves(deps, userId, playlistId)
 }
 
@@ -132,10 +140,21 @@ export async function discardUnsentMoves(deps: AppDeps, userId: string, playlist
 
 async function requireInLibrary(deps: AppDeps, userId: string, playlistId: string) {
   const [row] = await deps.db
-    .select({ itemsSnapshotId: playlists.itemsSnapshotId })
+    .select({ itemsSnapshotId: playlists.itemsSnapshotId, ownerId: playlists.ownerId, collaborative: playlists.collaborative })
     .from(playlists)
     .innerJoin(userPlaylists, and(eq(userPlaylists.playlistId, playlists.id), eq(userPlaylists.userId, userId)))
     .where(eq(playlists.id, playlistId))
   if (!row) throw new PlaylistNotEditableError(playlistId)
+  return row
+}
+
+/**
+ * Moves change the stored order before Spotify hears of them, so only the owner, or anyone on a
+ * collaborative playlist, may make them: a follower's would reorder the owner's copy for a change
+ * Spotify then refuses. (Adds and removes go to Spotify first, which refuses them itself.)
+ */
+async function requireEditable(deps: AppDeps, userId: string, playlistId: string) {
+  const row = await requireInLibrary(deps, userId, playlistId)
+  if (row.ownerId !== userId && !row.collaborative) throw new PlaylistNotOwnedError(playlistId)
   return row
 }

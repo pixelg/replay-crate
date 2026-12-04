@@ -4,6 +4,7 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { pausedUntil } from '../jobs/budget.ts'
 import { runJobs } from '../jobs/queue.ts'
+import { syncFollowedShows } from '../podcasts/shows.ts'
 import { syncAllUsers } from '../sync/all-users.ts'
 import { createTestContext, episode } from '../testing.ts'
 
@@ -53,6 +54,20 @@ describe('followed shows', () => {
 
     // Checked lately: not fetched again on the next sync.
     expect(await (await sync()).json()).toEqual({ total: 2, queued: 0 })
+  })
+
+  it("fetches a show's episodes for each follower, whoever fetched them last (#387)", async () => {
+    await sync()
+    await runJobs(ctx.deps, { intervalMs: 0 })
+    // A second user of the app follows the same shows: their resume points haven't been read yet.
+    const [owner] = await ctx.db.select().from(schema.users)
+    await ctx.db.insert(schema.users).values({ ...owner!, id: 'friend' })
+    expect(await syncFollowedShows(ctx.deps, 'friend')).toEqual({ total: 2, queued: 2 })
+    // …and theirs don't hold off the first user's either.
+    await runJobs(ctx.deps, { intervalMs: 0 })
+    expect(await (await sync()).json()).toEqual({ total: 2, queued: 0 })
+    ctx.advance(13 * 60 * MIN)
+    expect(await (await sync()).json()).toEqual({ total: 2, queued: 2 })
   })
 
   it('leaves out finished episodes, and older ones unless asked', async () => {

@@ -25,7 +25,7 @@ export function parseShowJobRef(ref: string): { userId: string; showId: string }
 
 /**
  * Reads the shows the user saved on Spotify into `user_shows` (forgetting ones they removed),
- * and queues a `show` job for each whose latest episodes haven't been fetched lately.
+ * and queues a `show` job for each whose latest episodes haven't been fetched for them lately.
  */
 export async function syncFollowedShows(deps: AppDeps, userId: string): Promise<{ total: number; queued: number }> {
   const { db, spotify } = deps
@@ -70,14 +70,16 @@ export async function syncFollowedShows(deps: AppDeps, userId: string): Promise<
   await db.delete(userShows).where(and(eq(userShows.userId, userId), ids.length ? notInArray(userShows.showId, ids) : undefined))
   await db.update(users).set({ showsSyncedAt: now }).where(eq(users.id, userId))
 
+  // When this user's refresh last ran: another user's says nothing about their resume points.
   const stale = ids.length
     ? await db
-        .select({ id: shows.id })
-        .from(shows)
+        .select({ id: userShows.showId })
+        .from(userShows)
         .where(
           and(
-            inArray(shows.id, ids),
-            or(isNull(shows.episodesCheckedAt), lt(shows.episodesCheckedAt, new Date(now.getTime() - SHOW_EPISODES_STALE_MS))),
+            eq(userShows.userId, userId),
+            inArray(userShows.showId, ids),
+            or(isNull(userShows.episodesCheckedAt), lt(userShows.episodesCheckedAt, new Date(now.getTime() - SHOW_EPISODES_STALE_MS))),
           ),
         )
     : []
@@ -98,9 +100,11 @@ export async function refreshShowEpisodes(deps: AppDeps, ref: string, accessToke
   const { db } = deps
   const now = deps.now?.() ?? new Date()
   const { userId, showId } = parseShowJobRef(ref)
+  // The user's own last refresh (none if they no longer follow it).
   const [show] = await db
-    .select({ id: shows.id, name: shows.name, checkedAt: shows.episodesCheckedAt })
+    .select({ id: shows.id, name: shows.name, checkedAt: userShows.episodesCheckedAt })
     .from(shows)
+    .leftJoin(userShows, and(eq(userShows.showId, shows.id), eq(userShows.userId, userId)))
     .where(eq(shows.id, showId))
   if (!show) return 0
   const page = await deps.spotify.getShowEpisodes(accessToken, showId)
@@ -135,6 +139,11 @@ export async function refreshShowEpisodes(deps: AppDeps, ref: string, accessToke
     )
     if (recorded) estimated++
   }
+  await db
+    .update(userShows)
+    .set({ episodesCheckedAt: now })
+    .where(and(eq(userShows.userId, userId), eq(userShows.showId, showId)))
+  // Superseded by the user's own; kept up to date for code from before it.
   await db.update(shows).set({ episodesCheckedAt: now }).where(eq(shows.id, showId))
   return estimated
 }
@@ -160,13 +169,12 @@ export async function refreshFollowedShows(
   const now = deps.now?.() ?? new Date()
   const { total } = await syncFollowedShows(deps, userId)
   const due = await db
-    .select({ id: shows.id })
+    .select({ id: userShows.showId })
     .from(userShows)
-    .innerJoin(shows, eq(shows.id, userShows.showId))
     .where(
       and(
         eq(userShows.userId, userId),
-        or(isNull(shows.episodesCheckedAt), lt(shows.episodesCheckedAt, new Date(now.getTime() - SHOW_REFRESH_FRESH_MS))),
+        or(isNull(userShows.episodesCheckedAt), lt(userShows.episodesCheckedAt, new Date(now.getTime() - SHOW_REFRESH_FRESH_MS))),
       ),
     )
   const accessToken = await getAccessToken(deps, userId)

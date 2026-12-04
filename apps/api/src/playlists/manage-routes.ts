@@ -14,6 +14,7 @@ import {
   episodeUri,
   moveItem as moveStoredItem,
   PlaylistNotEditableError,
+  PlaylistNotOwnedError,
   removeItems as removePlaylistUris,
   removeTracks,
   retryUnsentMoves,
@@ -214,6 +215,9 @@ export function playlistManageRoutes(deps: AppDeps) {
     } catch (error) {
       if (error instanceof PlaylistNotEditableError) {
         return { value: null, response: c.json({ error: 'not_found' as const }, 404) }
+      }
+      if (error instanceof PlaylistNotOwnedError) {
+        return { value: null, response: c.json({ error: 'forbidden' as const, message: error.message }, 403) }
       }
       if (error instanceof UnsavedMovesError) {
         return { value: null, response: c.json({ error: 'unsaved_moves' as const }, 409) }

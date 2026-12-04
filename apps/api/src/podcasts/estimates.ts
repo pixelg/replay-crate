@@ -16,7 +16,8 @@ export type ResumePoint = {
   fullyPlayed: boolean
   /**
    * The episode was known not to be started by then (it was among its show's episodes at the
-   * show's last refresh, with no progress): an estimate's window can start there.
+   * user's last refresh of the show, `user_shows.episodes_checked_at`, with no progress): an
+   * estimate's window can start there.
    */
   unstartedAt?: Date | null
 }
@@ -95,8 +96,9 @@ async function estimate(db: Db, point: ResumePoint, at: Date): Promise<boolean> 
 
 /**
  * Since when an episode with no stored progress is known to have been unstarted: the later of its
- * release and its show's last refresh, as long as the app was already watching the player by then.
- * Before that, it may have been heard before the app existed (an import's job, not a guess's).
+ * release and the user's last refresh of its show, as long as the app was already watching the
+ * player by then. Before that, it may have been heard before the app existed (an import's job, not
+ * a guess's).
  */
 async function unstartedSince(db: Db, { userId, episode, unstartedAt }: ResumePoint): Promise<Date | null> {
   const [first] = await db
