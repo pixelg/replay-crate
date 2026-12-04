@@ -7,6 +7,7 @@ import { importDone, importInProgress, pixelg } from './test/fixtures.ts'
 import { defaultHandlers, http } from './test/handlers.ts'
 import { App } from './test/app-story.tsx'
 import { playerRequests, preloadRoutes } from './test/app-story-helpers.ts'
+import { PENDING_LOGIN_KEY } from './lib/spotify-login.ts'
 
 // The shell: signing in and out, permissions, errors, navigation, settings and import.
 const meta = preview.meta({
@@ -148,6 +149,56 @@ export const LoginCancelled = meta.story({
   play: async ({ canvas }) => {
     await expect(await canvas.findByText('You cancelled the Spotify login.')).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Reconnect Spotify' })).toBeVisible()
+  },
+})
+
+/** Spotify's redirect back, with the code and the state this tab started the login with. */
+function pendingLogin() {
+  sessionStorage.setItem(PENDING_LOGIN_KEY, JSON.stringify({ verifier: 'verifier-1', state: 'state-1' }))
+}
+
+export const LoginRetriesAfterNetworkFailure = meta.story({
+  args: { path: '/callback?code=code-1&state=state-1' },
+  beforeEach({ msw }) {
+    pendingLogin()
+    let calls = 0
+    let signedIn = false
+    msw.use(
+      http.get('/api/v1/auth/me', () =>
+        signedIn ? HttpResponse.json(pixelg) : HttpResponse.json({ error: 'unauthorized' }, { status: 401 }),
+      ),
+      // The first exchange never reaches the API; the second goes through.
+      http.post('/api/v1/auth/callback', async ({ request, response }) => {
+        calls++
+        if (calls === 1) return HttpResponse.error()
+        const body = await request.json()
+        if (body.code !== 'code-1' || body.codeVerifier !== 'verifier-1') return response(400).json({ error: 'spotify_auth_failed', detail: 'invalid_grant' })
+        signedIn = true
+        return response(200).json(pixelg)
+      }),
+    )
+    return () => sessionStorage.removeItem(PENDING_LOGIN_KEY)
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: "Can't reach Replay Crate" })).toBeVisible()
+    // Retry exchanges the same code again, instead of saying the login expired.
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
+    await expect(await canvas.findByRole('heading', { name: 'Today' })).toBeVisible()
+    await expect(sessionStorage.getItem(PENDING_LOGIN_KEY)).toBeNull()
+  },
+})
+
+export const LoginRejected = meta.story({
+  args: { path: '/callback?code=code-1&state=state-1' },
+  beforeEach({ msw }) {
+    pendingLogin()
+    msw.use(http.post('/api/v1/auth/callback', ({ response }) => response(400).json({ error: 'spotify_auth_failed', detail: 'invalid_grant' })))
+    return () => sessionStorage.removeItem(PENDING_LOGIN_KEY)
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Spotify rejected the login.')).toBeVisible()
+    // The code is spent, so the login is forgotten.
+    await expect(sessionStorage.getItem(PENDING_LOGIN_KEY)).toBeNull()
   },
 })
 
