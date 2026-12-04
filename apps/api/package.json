@@ -17,23 +17,23 @@
   },
   "dependencies": {
     "@elastic/elasticsearch": "^9.5.1",
-    "@hono/node-server": "^2.1.1",
+    "@hono/node-server": "^2.1.11",
     "@hono/zod-openapi": "^1.6.3",
     "@replay-crate/core": "workspace:*",
     "@replay-crate/db": "workspace:*",
     "@replay-crate/metadata": "workspace:*",
     "@replay-crate/spotify": "workspace:*",
-    "@scalar/hono-api-reference": "^0.12.5",
-    "drizzle-orm": "^0.45.2",
-    "hono": "^4.13.8",
-    "pg": "^8.23.0",
-    "varlock": "^1.20.0",
-    "zod": "^4.6.5"
+    "@scalar/hono-api-reference": "^0.12.28",
+    "drizzle-orm": "^0.45.4",
+    "hono": "^4.13.23",
+    "pg": "^8.23.1",
+    "varlock": "^1.25.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.13.3",
+    "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
-    "typescript": "~6.0.2",
-    "vitest": "^4.1.11"
+    "typescript": "~6.0.3",
+    "vitest": "^5.1.2"
   }
 }
