@@ -3,6 +3,7 @@ import type { ImportStatus } from '@replay-crate/api-client'
 import { HttpResponse } from 'msw'
 import { strToU8, zipSync } from 'fflate'
 import { expect, screen, waitFor, within } from 'storybook/test'
+import type { createAppRouter } from './router.ts'
 import { importDone, importInProgress, pixelg } from './test/fixtures.ts'
 import { defaultHandlers, http } from './test/handlers.ts'
 import { App } from './test/app-story.tsx'
@@ -394,6 +395,41 @@ export const ImportDone = meta.story({
     await expect(within(status).getByText('Imported 48,213 plays from Feb 2021 to Jun 2025')).toBeVisible()
     await expect(within(status).getByText(/37 plays of tracks Spotify no longer has were left out/)).toBeVisible()
     await expect(within(status).getByRole('link', { name: 'All-time stats' })).toHaveAttribute('href', '/stats?range=all')
+  },
+})
+
+/**
+ * The import's plays land as their tracks are looked up, after the upload: once it's done, every
+ * stat worked out from plays is refetched, but not Spotify's own top lists.
+ */
+let importRouter: ReturnType<typeof createAppRouter> | undefined
+let importLatest: ImportStatus = importInProgress
+export const ImportDoneRefreshesStats = meta.story({
+  args: { path: '/import', onRouter: (created) => (importRouter = created) },
+  beforeEach({ msw }) {
+    importLatest = importInProgress
+    msw.use(http.get('/api/v1/imports/latest', () => HttpResponse.json({ import: importLatest })))
+  },
+  play: async ({ canvas }) => {
+    const status = await canvas.findByRole('status', { name: 'Last import' })
+    await expect(within(status).getByText('Looking up 2,904 tracks on Spotify')).toBeVisible()
+    const { queryClient } = importRouter!.options.context
+    const keys = {
+      genres: ['stats', 'genres', { range: 'all' }, 'UTC'],
+      calendar: ['stats', 'calendar', 2026, 'UTC'],
+      onThisDay: ['history', 'on-this-day', '2026-10-14', 'UTC'],
+      listens: ['listens', 'stats', 'overview', { range: 'all' }, 'UTC'],
+      spotifyTop: ['stats', 'spotify-top', { type: 'tracks', timeRange: 'short_term' }],
+    }
+    for (const queryKey of Object.values(keys)) queryClient.setQueryData(queryKey, {})
+    const invalidated = () => Object.fromEntries(Object.entries(keys).map(([name, queryKey]) => [name, queryClient.getQueryState(queryKey)?.isInvalidated]))
+    await expect(invalidated()).toEqual({ genres: false, calendar: false, onThisDay: false, listens: false, spotifyTop: false })
+
+    importLatest = importDone
+    // Rather than wait out the 5 s poll.
+    await queryClient.refetchQueries({ queryKey: ['imports', 'latest'] })
+    await expect(await within(status).findByText('Imported 48,213 plays from Feb 2021 to Jun 2025')).toBeVisible()
+    await waitFor(() => expect(invalidated()).toEqual({ genres: true, calendar: true, onThisDay: true, listens: true, spotifyTop: false }))
   },
 })
 
