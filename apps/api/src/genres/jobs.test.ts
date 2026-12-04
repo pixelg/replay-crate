@@ -152,6 +152,58 @@ describe('artist genres', () => {
     expect(await runJobs(ctx.deps, { api: 'spotify', intervalMs: 0 })).toMatchObject({ rateLimitedUntil: null })
   })
 
+  it('pauses the Last.fm lane, skipping no artist, when Last.fm refuses the key', async () => {
+    await addArtists(['a', 'A'], ['b', 'B'], ['c', 'C'])
+    ctx.lastfm.getArtistTopTags.mockRejectedValue(new MetadataApiError(403, 'Last.fm error 26: Suspended API key'))
+    await enqueue(ctx.db, ['a', 'b'].map((ref) => ({ kind: 'genres-lastfm' as const, ref })), ctx.deps.now!())
+    await enqueue(ctx.db, [{ kind: 'genres-mb-id', ref: 'c' }], ctx.deps.now!())
+
+    const hour = new Date(ctx.deps.now!().getTime() + 60 * 60_000)
+    expect(await runJobs(ctx.deps, { api: 'lastfm', intervalMs: 0 })).toMatchObject({ done: 0, retrying: 0, dropped: 0, rateLimitedUntil: hour })
+    // One call, not one per artist, and both still wait on Last.fm, untouched.
+    expect(ctx.lastfm.getArtistTopTags).toHaveBeenCalledTimes(1)
+    const lastfmJobs = await ctx.db.select().from(jobs).where(eq(jobs.kind, 'genres-lastfm'))
+    expect(lastfmJobs.map((job) => [job.ref, job.attempts, job.runAfter])).toEqual([['a', 0, hour], ['b', 0, hour]])
+    // The pause holds for the next round, and MusicBrainz carries on.
+    expect(await runJobs(ctx.deps, { api: 'lastfm', intervalMs: 0 })).toMatchObject({ rateLimitedUntil: hour })
+    expect(ctx.lastfm.getArtistTopTags).toHaveBeenCalledTimes(1)
+    expect(await runJobs(ctx.deps, { api: 'musicbrainz', intervalMs: 0 })).toMatchObject({ done: 2, rateLimitedUntil: null })
+  })
+
+  it('pauses the MusicBrainz lane when MusicBrainz refuses us', async () => {
+    await addArtists(['a', 'A'])
+    ctx.musicbrainz.findArtistBySpotifyId.mockRejectedValueOnce(new MetadataApiError(403, 'MusicBrainz answered 403'))
+    await enqueue(ctx.db, [{ kind: 'genres-mb-id', ref: 'a' }], ctx.deps.now!())
+    expect(await runJobs(ctx.deps, { api: 'musicbrainz', intervalMs: 0 })).toMatchObject({
+      retrying: 0,
+      rateLimitedUntil: new Date(ctx.deps.now!().getTime() + 60 * 60_000),
+    })
+  })
+
+  it("retries Last.fm's temporary failures on the same artist, then moves on after too many", async () => {
+    await addArtists(['a', 'A'])
+    ctx.lastfm.getArtistTopTags.mockRejectedValue(new MetadataApiError(503, 'Last.fm error 8: Operation failed'))
+    await enqueue(ctx.db, [{ kind: 'genres-lastfm', ref: 'a' }], ctx.deps.now!())
+    expect(await runJobs(ctx.deps, { api: 'lastfm', intervalMs: 0 })).toMatchObject({ retrying: 1, dropped: 0 })
+    expect(await ctx.db.select({ kind: jobs.kind, attempts: jobs.attempts }).from(jobs)).toEqual([{ kind: 'genres-lastfm', attempts: 1 }])
+
+    // The tenth failure gives Last.fm up for MusicBrainz.
+    await ctx.db.update(jobs).set({ attempts: 9, runAfter: ctx.deps.now!() })
+    expect(await runJobs(ctx.deps, { api: 'lastfm', intervalMs: 0 })).toMatchObject({ retrying: 0, dropped: 1 })
+    expect(await ctx.db.select({ kind: jobs.kind, ref: jobs.ref }).from(jobs)).toEqual([{ kind: 'genres-mb-id', ref: 'a' }])
+  })
+
+  it('keeps a MusicBrainz id when its genres keep failing, leaving the artist for a later sweep', async () => {
+    await addArtists(['m', 'M'])
+    await ctx.db.update(artists).set({ mbid: 'mb-m' }).where(eq(artists.id, 'm'))
+    ctx.musicbrainz.getArtistGenres.mockRejectedValue(new MetadataApiError(500, 'MusicBrainz answered 500'))
+    await enqueue(ctx.db, [{ kind: 'genres-mb', ref: 'm' }], ctx.deps.now!())
+    await ctx.db.update(jobs).set({ attempts: 9 })
+    expect(await runJobs(ctx.deps, { api: 'musicbrainz', intervalMs: 0 })).toMatchObject({ dropped: 1 })
+    expect(await artist('m')).toMatchObject({ mbid: 'mb-m', genresCheckedAt: null })
+    expect(await enqueueGenreLookups(ctx.deps)).toBe(1)
+  })
+
   describe('sweep', () => {
     const playedAt = (trackId: string, iso: string) =>
       ctx.db.insert(plays).values({ userId: 'pixelg', trackId, playedAt: new Date(iso), source: 'poll' })
@@ -184,6 +236,15 @@ describe('artist genres', () => {
       // Spotify's runner doesn't take genre jobs.
       expect(await runJobs(ctx.deps, { api: 'spotify', intervalMs: 0 })).toMatchObject({ done: 0, remaining: 0 })
       expect(ctx.lastfm.getArtistTopTags).not.toHaveBeenCalled()
+    })
+
+    it('counts failing lookups as waiting, so an outage queues no fresh batch', async () => {
+      await addArtists(...Array.from({ length: 60 }, (_, i): [string, string] => [`a${i}`, `Artist ${i}`]))
+      expect(await enqueueGenreLookups(ctx.deps)).toBe(50)
+      ctx.lastfm.getArtistTopTags.mockRejectedValue(new MetadataApiError(503, 'Last.fm error 11: Service offline'))
+      expect(await runJobs(ctx.deps, { api: 'lastfm', intervalMs: 0 })).toMatchObject({ retrying: 50 })
+      expect(await enqueueGenreLookups(ctx.deps)).toBe(0)
+      expect(await ctx.db.select({ id: jobs.id }).from(jobs)).toHaveLength(50)
     })
   })
 })

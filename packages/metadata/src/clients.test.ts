@@ -50,6 +50,17 @@ describe('Last.fm artist.getTopTags', () => {
     expect(badKey).toMatchObject({ status: 403 })
   })
 
+  it('says to try again for temporary failures and codes it does not know, and never "not found" for a bad key', async () => {
+    const statusFor = async (code: number) =>
+      (await errorOf(getArtistTopTags('a', { apiKey: 'k', fetchFn: fetchReturning(json(200, { error: code, message: 'x' })) })))?.status
+    // Operation failed (try again), service offline, temporary error, and one Last.fm may add later.
+    for (const code of [8, 11, 16, 999]) expect(await statusFor(code)).toBe(503)
+    // Authentication failed, invalid key, suspended key: the queue pauses Last.fm rather than skipping the artist.
+    for (const code of [4, 10, 26]) expect(await statusFor(code)).toBe(403)
+    // A request Last.fm can't make sense of.
+    for (const code of [2, 3, 5, 7]) expect(await statusFor(code)).toBe(400)
+  })
+
   it('reports a failed response that has no error body', async () => {
     const error = await errorOf(getArtistTopTags('a', { apiKey: 'k', fetchFn: fetchReturning(new Response('Bad Gateway', { status: 502 })) }))
     expect(error).toMatchObject({ status: 502 })

@@ -138,13 +138,19 @@ export type RunResult = {
   retrying: number
   /** Jobs dropped because there's nothing to fetch (the API says 404/400). */
   dropped: number
-  /** The API asked us to slow down (now or earlier, as recorded for every process); when to try again. */
+  /**
+   * The API asked us to slow down, or a metadata API refused us (403), now or earlier as recorded
+   * for every process; when to try again.
+   */
   rateLimitedUntil: Date | null
   /** The day's call budget ran out; when the next call is allowed. */
   budgetUntil: Date | null
   /** The lane's jobs still queued (due now or later). */
   remaining: number
 }
+
+/** How long a metadata lane rests after the API refuses us outright (403): long enough not to nag, short enough to notice a fixed key. */
+const REFUSED_PAUSE_MS = 60 * MINUTE
 
 /** At most one Spotify call per this long: a steady ~3 a second, well inside Spotify's limits. */
 export const CALL_INTERVAL_MS = LANES.spotify.intervalMs
@@ -231,6 +237,14 @@ export async function runJobs(
           await handler?.gone?.(deps, job.ref, error)
           await db.delete(jobs).where(eq(jobs.id, job.id))
           result.dropped++
+        } else if (apiError?.status === 403 && api !== 'spotify') {
+          // Last.fm or MusicBrainz refusing us (a bad or suspended key, a blocked User-Agent) refuses
+          // every job alike: pause the lane instead of failing each artist in turn.
+          const until = new Date(now().getTime() + REFUSED_PAUSE_MS)
+          await release(db, batch.slice(i), until)
+          await pauseApi(db, api, until, now())
+          result.rateLimitedUntil = until
+          break run
         } else if (apiError?.status !== 429 && handler?.giveUpAfter && job.attempts + 1 >= handler.giveUpAfter) {
           await handler.gone?.(deps, job.ref, error)
           await db.delete(jobs).where(eq(jobs.id, job.id))
