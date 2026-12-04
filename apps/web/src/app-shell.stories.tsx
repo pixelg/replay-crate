@@ -507,3 +507,59 @@ export const ImportMobile = meta.story({
     msw.use(http.get('/api/v1/imports/latest', () => HttpResponse.json({ import: importInProgress })))
   },
 })
+
+const spotifyPausedFor = (ms: number) =>
+  http.get('/api/v1/system/pauses', ({ response }) =>
+    response(200).json({ pauses: [{ api: 'spotify', until: new Date(Date.now() + ms).toISOString(), reason: 'retry_after' }] }),
+  )
+
+export const SpotifyPausedPill = meta.story({
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  beforeEach({ msw }) {
+    msw.use(spotifyPausedFor((1 * 3600 + 42 * 60 + 10) * 1000))
+  },
+  play: async ({ canvas, userEvent }) => {
+    const header = within(await canvas.findByRole('banner'))
+    const pill = await header.findByRole('link', { name: /^Spotify paused, 1:42:(0\d|10) left/ })
+    await expect(within(pill).getByText('Spotify paused ·')).toBeVisible()
+    // It counts down.
+    const before = pill.textContent
+    await waitFor(() => expect(pill.textContent).not.toBe(before), { timeout: 3_000 })
+    await userEvent.click(pill)
+    await expect(await canvas.findByRole('heading', { name: 'Background work', level: 1 })).toBeVisible()
+  },
+})
+
+export const SpotifyPausedPillOnPhone = meta.story({
+  globals: { viewport: { value: 'mobile2', isRotated: false } },
+  beforeEach({ msw }) {
+    msw.use(spotifyPausedFor(4 * 60_000))
+  },
+  play: async ({ canvas }) => {
+    const pill = await within(await canvas.findByRole('banner')).findByRole('link', { name: /^Spotify paused, [34]:\d\d left/ })
+    await expect(pill).toBeVisible()
+    // Just the countdown fits beside the brand.
+    await expect(within(pill).getByText('Spotify paused ·')).not.toBeVisible()
+    const banner = await canvas.findByRole('banner')
+    await expect(banner.scrollWidth).toBeLessThanOrEqual(banner.clientWidth)
+    await expect(within(banner).getByRole('button', { name: /^Account/ })).toBeVisible()
+  },
+})
+
+export const SpotifyPauseRunsOut = meta.story({
+  beforeEach({ msw }) {
+    let asked = 0
+    msw.use(
+      http.get('/api/v1/system/pauses', ({ response }) =>
+        response(200).json({
+          pauses: asked++ === 0 ? [{ api: 'spotify', until: new Date(Date.now() + 2_000).toISOString(), reason: 'breaker' }] : [],
+        }),
+      ),
+    )
+  },
+  play: async ({ canvas }) => {
+    const pill = await within(await canvas.findByRole('banner')).findByRole('link', { name: /^Spotify paused/ })
+    // At zero it asks again, and the pause is over.
+    await waitFor(() => expect(pill).not.toBeInTheDocument(), { timeout: 5_000 })
+  },
+})

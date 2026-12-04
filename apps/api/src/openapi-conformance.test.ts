@@ -1,7 +1,9 @@
 import type { OpenAPIHono, RouteConfig } from '@hono/zod-openapi'
 import type { ZodType } from 'zod'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { schema } from '@replay-crate/db'
 import { API_BASE } from './app.ts'
+import { pauseSpotify } from './jobs/budget.ts'
 import { createTestContext, CRON_SECRET, episode, paged, REDIRECT_URI, play, playlist, playlistContext, playlistEntry, track } from './testing.ts'
 
 /**
@@ -93,6 +95,18 @@ describe('responses match the spec', () => {
     await call('PUT', '/tracks/{id}/rating', { id: '4uLU6hMCjMI75M1A2tKUQC' }, { rating: 4 })
     await call('PUT', '/tracks/{id}/rating', { id: '4uLU6hMCjMI75M1A2tKUQC' }, { rating: 9 })
     await call('GET', '/system/jobs')
+    // Background work with something in every part: a dead job, a pause, a refused move, a lease.
+    const now = ctx.deps.now!()
+    await ctx.db.insert(schema.jobs).values({ kind: 'track', ref: '4uLU6hMCjMI75M1A2tKUQC', attempts: 12, failedAt: now, lastError: '502 Bad gateway' })
+    await pauseSpotify(ctx.db, new Date(now.getTime() + 60_000), now)
+    await ctx.db.insert(schema.playlistEdits).values({ userId: 'pixelg', playlistId: 'road', fromPosition: 0, toPosition: 1, failedAt: now, error: 'refused' })
+    await ctx.db.insert(schema.workerLeases).values({ name: 'jobs', holder: 'elsewhere', expiresAt: new Date(now.getTime() + 60_000) })
+    await call('GET', '/system/status')
+    await call('GET', '/system/pauses')
+    const { jobs: failed } = await call('GET', '/system/jobs/failed?limit=10')
+    await call('POST', '/system/jobs/retry', {}, { ids: [failed[0].id] })
+    await call('POST', '/system/jobs/retry', {}, { all: true })
+    await call('POST', '/system/search/retry')
     await call('GET', '/auth/me')
     const [rock] = await ctx.giveGenres('artist-1', ['rock', 'art rock'])
     await call('GET', '/genres')

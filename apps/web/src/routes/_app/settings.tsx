@@ -113,8 +113,13 @@ function SettingsPage() {
         </section>
         <section className="rounded-lg border border-border bg-card p-4">
           <h2 className="font-medium">Status</h2>
-          <div className="mt-2">
-            <ApiStatus />
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <div className="min-w-0 flex-1">
+              <ApiStatus />
+            </div>
+            <Link to="/system" className={buttonClasses({ variant: 'secondary' })}>
+              Background work
+            </Link>
           </div>
         </section>
       </div>

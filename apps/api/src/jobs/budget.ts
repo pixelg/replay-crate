@@ -36,18 +36,55 @@ export async function pausedUntil(db: Db, now: Date = new Date(), api: Api = 'sp
   return row?.until ?? null
 }
 
+/** Why an API is paused: its Retry-After (429), a metadata API refusing us (403), or the lane's circuit breaker. */
+export type PauseReason = 'retry_after' | 'refused' | 'breaker'
+
 /**
  * Records an API's Retry-After for every process: whoever calls next, after a restart or a
- * takeover, waits it out too. Two pauses keep the later one.
+ * takeover, waits it out too. Two pauses keep the later one, and its reason.
  */
-export async function pauseApi(db: Db, api: Api, until: Date, now: Date = new Date()): Promise<void> {
+export async function pauseApi(
+  db: Db,
+  api: Api,
+  until: Date,
+  now: Date = new Date(),
+  reason: PauseReason = 'retry_after',
+): Promise<void> {
+  const at = sql`${until.toISOString()}::timestamptz`
   await db
     .insert(callBudgets)
-    .values({ name: api, tokens: 0, refilledAt: now, pausedUntil: until })
+    .values({ name: api, tokens: 0, refilledAt: now, pausedUntil: until, pausedReason: reason })
     .onConflictDoUpdate({
       target: callBudgets.name,
-      set: { pausedUntil: sql`greatest(coalesce(${callBudgets.pausedUntil}, ${until.toISOString()}::timestamptz), ${until.toISOString()}::timestamptz)` },
+      set: {
+        pausedUntil: sql`greatest(coalesce(${callBudgets.pausedUntil}, ${at}), ${at})`,
+        pausedReason: sql`case when coalesce(${callBudgets.pausedUntil}, '-infinity') <= ${at} then excluded.paused_reason else ${callBudgets.pausedReason} end`,
+      },
     })
+}
+
+/** An API's pause and spare calls right now, for the Background work page. */
+export type ApiBudgetStatus = {
+  /** When its pause ends, or null when it isn't paused. */
+  pausedUntil: Date | null
+  /** Why it's paused (null for a pause recorded before reasons were). */
+  reason: PauseReason | null
+  /** Calls the job queue could make at once now (the bucket, refilled to now). */
+  available: number
+}
+
+/** Reads an API's `call_budgets` row without taking anything from it; a new budget counts as full. */
+export async function budgetStatus(db: Db, requested: CallBudget, now: Date = new Date(), api: Api = 'spotify'): Promise<ApiBudgetStatus> {
+  const budget = safeBudget(requested)
+  const [row] = await db.select().from(callBudgets).where(eq(callBudgets.name, api))
+  if (!row) return { pausedUntil: null, reason: null, available: budget.burst }
+  const elapsed = Math.max(0, (now.getTime() - row.refilledAt.getTime()) / 1000)
+  const paused = row.pausedUntil && row.pausedUntil > now ? row.pausedUntil : null
+  return {
+    pausedUntil: paused,
+    reason: paused ? ((row.pausedReason as PauseReason | null) ?? null) : null,
+    available: Math.floor(Math.min(budget.burst, row.tokens + elapsed * (budget.perDay / DAY_S))),
+  }
 }
 
 /** `pauseApi` for Spotify, which the sync and the job queue both call. */

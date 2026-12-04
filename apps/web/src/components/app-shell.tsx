@@ -9,6 +9,7 @@ import { useMode } from '../lib/mode.ts'
 import { useTheme } from '../lib/theme.ts'
 import { useIsPlaying } from '../lib/use-player.ts'
 import { SearchPalette } from './search/search-palette.tsx'
+import { SpotifyPausePill } from './spotify-pause-pill.tsx'
 import { BackToTop } from './back-to-top.tsx'
 import { ThemeToggle } from './theme-toggle.tsx'
 import { MiniPlayer, MiniPlayerBar } from './mini-player.tsx'
@@ -59,6 +60,7 @@ export function AppShell({
             <Brand className="md:hidden" />
             <MiniPlayer className="hidden flex-1 md:flex" />
             <div className="ml-auto flex shrink-0 items-center gap-2">
+              <SpotifyPausePill />
               {/* Phones have no player tab; this and the player bar lead there. */}
               <Link
                 to="/player"

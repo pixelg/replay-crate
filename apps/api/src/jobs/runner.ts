@@ -1,6 +1,6 @@
 import type { AppDeps } from '../deps.ts'
 import { enqueueGenreLookups } from '../genres/jobs.ts'
-import { Breaker } from './breaker.ts'
+import { Breaker, laneBreakers } from './breaker.ts'
 import type { Api, CallBudget } from './budget.ts'
 import { leaseKeeper, PROCESS_ID } from './lease.ts'
 import { LANES, runJobs } from './queue.ts'
@@ -54,6 +54,8 @@ export function startJobRunner(
   let loggedPause = 0
   // In memory: only the lease holder runs the lane, and the trip it records is shared by `pauseApi()`.
   const breaker = new Breaker()
+  const registered = { breaker, holding: () => lease.holding === true }
+  laneBreakers.set(api, registered)
 
   async function loop() {
     let wait = idleMs
@@ -97,6 +99,7 @@ export function startJobRunner(
   return () => {
     stopped = true
     clearTimeout(timer)
+    if (laneBreakers.get(api) === registered) laneBreakers.delete(api)
     return lease.release()
   }
 }

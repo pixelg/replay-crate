@@ -19,6 +19,7 @@ import { Route as AppPlayerRouteImport } from './routes/_app/player'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppStatsRouteImport } from './routes/_app/stats'
+import { Route as AppSystemRouteImport } from './routes/_app/system'
 import { Route as AppEpisodesIndexRouteImport } from './routes/_app/episodes/index'
 import { Route as AppEpisodesEpisodeIdRouteImport } from './routes/_app/episodes/$episodeId'
 import { Route as AppPlaylistsIndexRouteImport } from './routes/_app/playlists.index'
@@ -77,6 +78,11 @@ const AppStatsRoute = AppStatsRouteImport.update({
   path: '/stats',
   getParentRoute: () => AppRoute,
 } as any)
+const AppSystemRoute = AppSystemRouteImport.update({
+  id: '/system',
+  path: '/system',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppEpisodesIndexRoute = AppEpisodesIndexRouteImport.update({
   id: '/episodes/',
   path: '/episodes/',
@@ -128,6 +134,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof AppSearchRoute
   '/settings': typeof AppSettingsRoute
   '/stats': typeof AppStatsRoute
+  '/system': typeof AppSystemRoute
   '/episodes/$episodeId': typeof AppEpisodesEpisodeIdRoute
   '/playlists/$playlistId': typeof AppPlaylistsPlaylistIdRoute
   '/playlists/new': typeof AppPlaylistsNewRoute
@@ -147,6 +154,7 @@ export interface FileRoutesByTo {
   '/search': typeof AppSearchRoute
   '/settings': typeof AppSettingsRoute
   '/stats': typeof AppStatsRoute
+  '/system': typeof AppSystemRoute
   '/episodes/$episodeId': typeof AppEpisodesEpisodeIdRoute
   '/playlists/$playlistId': typeof AppPlaylistsPlaylistIdRoute
   '/playlists/new': typeof AppPlaylistsNewRoute
@@ -168,6 +176,7 @@ export interface FileRoutesById {
   '/_app/search': typeof AppSearchRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/stats': typeof AppStatsRoute
+  '/_app/system': typeof AppSystemRoute
   '/_app/episodes/$episodeId': typeof AppEpisodesEpisodeIdRoute
   '/_app/playlists/$playlistId': typeof AppPlaylistsPlaylistIdRoute
   '/_app/playlists/new': typeof AppPlaylistsNewRoute
@@ -189,6 +198,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/settings'
     | '/stats'
+    | '/system'
     | '/episodes/$episodeId'
     | '/playlists/$playlistId'
     | '/playlists/new'
@@ -208,6 +218,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/settings'
     | '/stats'
+    | '/system'
     | '/episodes/$episodeId'
     | '/playlists/$playlistId'
     | '/playlists/new'
@@ -228,6 +239,7 @@ export interface FileRouteTypes {
     | '/_app/search'
     | '/_app/settings'
     | '/_app/stats'
+    | '/_app/system'
     | '/_app/episodes/$episodeId'
     | '/_app/playlists/$playlistId'
     | '/_app/playlists/new'
@@ -317,6 +329,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppStatsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/system': {
+      id: '/_app/system'
+      path: '/system'
+      fullPath: '/system'
+      preLoaderRoute: typeof AppSystemRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/episodes/': {
       id: '/_app/episodes/'
       path: '/episodes'
@@ -383,6 +402,7 @@ interface AppRouteChildren {
   AppSearchRoute: typeof AppSearchRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppStatsRoute: typeof AppStatsRoute
+  AppSystemRoute: typeof AppSystemRoute
   AppEpisodesEpisodeIdRoute: typeof AppEpisodesEpisodeIdRoute
   AppPlaylistsPlaylistIdRoute: typeof AppPlaylistsPlaylistIdRoute
   AppPlaylistsNewRoute: typeof AppPlaylistsNewRoute
@@ -400,6 +420,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSearchRoute: AppSearchRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppStatsRoute: AppStatsRoute,
+  AppSystemRoute: AppSystemRoute,
   AppEpisodesEpisodeIdRoute: AppEpisodesEpisodeIdRoute,
   AppPlaylistsPlaylistIdRoute: AppPlaylistsPlaylistIdRoute,
   AppPlaylistsNewRoute: AppPlaylistsNewRoute,

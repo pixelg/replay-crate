@@ -246,6 +246,13 @@
       "when": 1796419370908,
       "tag": "0034_job_dead_letters",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796419743023,
+      "tag": "0035_pause_reasons",
+      "breakpoints": true
     }
   ]
 }

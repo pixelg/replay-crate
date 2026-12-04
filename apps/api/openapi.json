@@ -105,6 +105,289 @@
           "error"
         ]
       },
+      "BackgroundStatus": {
+        "type": "object",
+        "properties": {
+          "lanes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "api": {
+                  "$ref": "#/components/schemas/JobLane"
+                },
+                "enabled": {
+                  "type": "boolean",
+                  "description": "False when the API isn't configured (Last.fm without a key)."
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "running",
+                    "paused",
+                    "breaker"
+                  ]
+                },
+                "until": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "example": "2026-09-21T12:00:00.000Z",
+                  "description": "When a pause ends."
+                },
+                "reason": {
+                  "$ref": "#/components/schemas/PauseReason"
+                },
+                "failures": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "Failures in a row, from the lane runner's breaker; null when another process runs the lane."
+                },
+                "due": {
+                  "type": "integer"
+                },
+                "waiting": {
+                  "type": "integer",
+                  "description": "Jobs scheduled for later (backing off, or reserved by a runner)."
+                },
+                "failed": {
+                  "type": "integer",
+                  "description": "Dead-lettered jobs, for everyone."
+                },
+                "oldestDue": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "example": "2026-09-21T12:00:00.000Z"
+                },
+                "callsAvailable": {
+                  "type": "integer",
+                  "description": "Calls the lane could make at once now (its token bucket)."
+                },
+                "callsPerDay": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "api",
+                "enabled",
+                "state",
+                "until",
+                "reason",
+                "failures",
+                "due",
+                "waiting",
+                "failed",
+                "oldestDue",
+                "callsAvailable",
+                "callsPerDay"
+              ]
+            }
+          },
+          "search": {
+            "type": "object",
+            "properties": {
+              "engine": {
+                "type": "string",
+                "enum": [
+                  "elasticsearch",
+                  "postgres"
+                ]
+              },
+              "waiting": {
+                "type": "integer",
+                "description": "Changes in the outbox, parked ones apart."
+              },
+              "oldestDue": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "example": "2026-09-21T12:00:00.000Z"
+              },
+              "parked": {
+                "type": "integer",
+                "description": "Changes set aside after failing too often."
+              }
+            },
+            "required": [
+              "engine",
+              "waiting",
+              "oldestDue",
+              "parked"
+            ]
+          },
+          "playlists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "unsent": {
+                  "type": "integer",
+                  "description": "Moves not on Spotify yet."
+                },
+                "failed": {
+                  "type": "integer",
+                  "description": "Moves Spotify refused."
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "unsent",
+                "failed",
+                "error"
+              ]
+            }
+          },
+          "leases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "mine": {
+                  "type": "boolean",
+                  "description": "Held by the process answering."
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "example": "2026-09-21T12:00:00.000Z"
+                }
+              },
+              "required": [
+                "name",
+                "mine",
+                "expiresAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "lanes",
+          "search",
+          "playlists",
+          "leases"
+        ]
+      },
+      "JobLane": {
+        "type": "string",
+        "enum": [
+          "spotify",
+          "lastfm",
+          "musicbrainz"
+        ],
+        "description": "An outside API: each has its own lane of jobs."
+      },
+      "PauseReason": {
+        "type": [
+          "string",
+          "null"
+        ],
+        "enum": [
+          "retry_after",
+          "refused",
+          "breaker",
+          null
+        ],
+        "description": "A 429's Retry-After, a metadata API refusing us (403), or the lane's circuit breaker."
+      },
+      "FailedJob": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lane": {
+            "$ref": "#/components/schemas/JobLane"
+          },
+          "label": {
+            "type": "string",
+            "description": "What it is about, from the catalog; the ref when unknown."
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-09-21T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "lane",
+          "label",
+          "attempts",
+          "lastError",
+          "failedAt"
+        ]
+      },
+      "InvalidRequestError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string",
+            "enum": [
+              "invalid_request"
+            ]
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "path",
+                "message"
+              ]
+            }
+          }
+        },
+        "required": [
+          "error",
+          "issues"
+        ]
+      },
       "CronDisabledError": {
         "type": "object",
         "properties": {
@@ -161,39 +444,6 @@
           "imageUrl",
           "needsReauth",
           "missingScopes"
-        ]
-      },
-      "InvalidRequestError": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string",
-            "enum": [
-              "invalid_request"
-            ]
-          },
-          "issues": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "message": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "path",
-                "message"
-              ]
-            }
-          }
-        },
-        "required": [
-          "error",
-          "issues"
         ]
       },
       "RedirectUriMismatchError": {
@@ -3580,6 +3830,386 @@
                   "required": [
                     "pending",
                     "failing"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/status": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getBackgroundStatus",
+        "summary": "Background work at a glance",
+        "description": "Each API's lane of jobs (paused or not, its queue, its budget), the search outbox, this user's playlists with moves Spotify doesn't have yet, and who holds each background lease.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Background work.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/pauses": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "getApiPauses",
+        "summary": "APIs paused right now",
+        "description": "Light enough to poll from every page.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paused APIs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "pauses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "api": {
+                            "$ref": "#/components/schemas/JobLane"
+                          },
+                          "until": {
+                            "type": "string",
+                            "format": "date-time",
+                            "example": "2026-09-21T12:00:00.000Z"
+                          },
+                          "reason": {
+                            "$ref": "#/components/schemas/PauseReason"
+                          }
+                        },
+                        "required": [
+                          "api",
+                          "until",
+                          "reason"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "pauses"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/jobs/failed": {
+      "get": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "listFailedJobs",
+        "summary": "Jobs that failed too often",
+        "description": "Dead-lettered jobs this user may see: catalog lookups (shared by everyone) and the user's own episode, show and playlist jobs.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Failed jobs, most recent first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jobs": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FailedJob"
+                      }
+                    }
+                  },
+                  "required": [
+                    "jobs"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/jobs/retry": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "retryFailedJobs",
+        "summary": "Retry failed jobs",
+        "description": "Revives the given failed jobs, or all this user may see: due now, their tries counted afresh.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ids": {
+                        "type": "array",
+                        "items": {
+                          "type": "integer"
+                        },
+                        "minItems": 1,
+                        "maxItems": 500
+                      }
+                    },
+                    "required": [
+                      "ids"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "all": {
+                        "type": "boolean",
+                        "enum": [
+                          true
+                        ]
+                      }
+                    },
+                    "required": [
+                      "all"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How many were revived.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "retried": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "retried"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/system/search/retry": {
+      "post": {
+        "tags": [
+          "System"
+        ],
+        "operationId": "retryParkedSearchChanges",
+        "summary": "Retry parked search changes",
+        "description": "Brings back changes the search indexer set aside after they failed too often.",
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "bearer": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many were brought back.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "retried": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "retried"
                   ]
                 }
               }

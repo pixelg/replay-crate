@@ -41,6 +41,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Background work at a glance
+         * @description Each API's lane of jobs (paused or not, its queue, its budget), the search outbox, this user's playlists with moves Spotify doesn't have yet, and who holds each background lease.
+         */
+        get: operations["getBackgroundStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/pauses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * APIs paused right now
+         * @description Light enough to poll from every page.
+         */
+        get: operations["getApiPauses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/jobs/failed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Jobs that failed too often
+         * @description Dead-lettered jobs this user may see: catalog lookups (shared by everyone) and the user's own episode, show and playlist jobs.
+         */
+        get: operations["listFailedJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/jobs/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry failed jobs
+         * @description Revives the given failed jobs, or all this user may see: due now, their tries counted afresh.
+         */
+        post: operations["retryFailedJobs"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/search/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry parked search changes
+         * @description Brings back changes the search indexer set aside after they failed too often.
+         */
+        post: operations["retryParkedSearchChanges"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system/cron/poll": {
         parameters: {
             query?: never;
@@ -1430,6 +1530,101 @@ export interface components {
             /** @enum {string} */
             error: "unauthorized";
         };
+        BackgroundStatus: {
+            lanes: {
+                api: components["schemas"]["JobLane"];
+                /** @description False when the API isn't configured (Last.fm without a key). */
+                enabled: boolean;
+                /** @enum {string} */
+                state: "running" | "paused" | "breaker";
+                /**
+                 * Format: date-time
+                 * @description When a pause ends.
+                 * @example 2026-09-21T12:00:00.000Z
+                 */
+                until: string | null;
+                reason: components["schemas"]["PauseReason"];
+                /** @description Failures in a row, from the lane runner's breaker; null when another process runs the lane. */
+                failures: number | null;
+                due: number;
+                /** @description Jobs scheduled for later (backing off, or reserved by a runner). */
+                waiting: number;
+                /** @description Dead-lettered jobs, for everyone. */
+                failed: number;
+                /**
+                 * Format: date-time
+                 * @example 2026-09-21T12:00:00.000Z
+                 */
+                oldestDue: string | null;
+                /** @description Calls the lane could make at once now (its token bucket). */
+                callsAvailable: number;
+                callsPerDay: number;
+            }[];
+            search: {
+                /** @enum {string} */
+                engine: "elasticsearch" | "postgres";
+                /** @description Changes in the outbox, parked ones apart. */
+                waiting: number;
+                /**
+                 * Format: date-time
+                 * @example 2026-09-21T12:00:00.000Z
+                 */
+                oldestDue: string | null;
+                /** @description Changes set aside after failing too often. */
+                parked: number;
+            };
+            playlists: {
+                id: string;
+                name: string;
+                /** @description Moves not on Spotify yet. */
+                unsent: number;
+                /** @description Moves Spotify refused. */
+                failed: number;
+                error: string | null;
+            }[];
+            leases: {
+                name: string;
+                /** @description Held by the process answering. */
+                mine: boolean;
+                /**
+                 * Format: date-time
+                 * @example 2026-09-21T12:00:00.000Z
+                 */
+                expiresAt: string;
+            }[];
+        };
+        /**
+         * @description An outside API: each has its own lane of jobs.
+         * @enum {string}
+         */
+        JobLane: "spotify" | "lastfm" | "musicbrainz";
+        /**
+         * @description A 429's Retry-After, a metadata API refusing us (403), or the lane's circuit breaker.
+         * @enum {string|null}
+         */
+        PauseReason: "retry_after" | "refused" | "breaker" | null;
+        FailedJob: {
+            id: number;
+            kind: string;
+            lane: components["schemas"]["JobLane"];
+            /** @description What it is about, from the catalog; the ref when unknown. */
+            label: string;
+            attempts: number;
+            lastError: string | null;
+            /**
+             * Format: date-time
+             * @example 2026-09-21T12:00:00.000Z
+             */
+            failedAt: string;
+        };
+        InvalidRequestError: {
+            /** @enum {string} */
+            error: "invalid_request";
+            issues: {
+                path: string;
+                message: string;
+            }[];
+        };
         /** @description CRON_SECRET is not set. */
         CronDisabledError: {
             /** @enum {string} */
@@ -1452,14 +1647,6 @@ export interface components {
              *     ]
              */
             missingScopes: string[];
-        };
-        InvalidRequestError: {
-            /** @enum {string} */
-            error: "invalid_request";
-            issues: {
-                path: string;
-                message: string;
-            }[];
         };
         /** @description The login's redirect URI isn't the one this server is configured with. */
         RedirectUriMismatchError: {
@@ -2499,6 +2686,241 @@ export interface operations {
                         pending: number;
                         /** @description Of those, jobs that have failed at least once. */
                         failing: number;
+                    };
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnauthorizedError"];
+                };
+            };
+            /** @description internal_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalError"];
+                };
+            };
+        };
+    };
+    getBackgroundStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Background work. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundStatus"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnauthorizedError"];
+                };
+            };
+            /** @description internal_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalError"];
+                };
+            };
+        };
+    };
+    getApiPauses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paused APIs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        pauses: {
+                            api: components["schemas"]["JobLane"];
+                            /**
+                             * Format: date-time
+                             * @example 2026-09-21T12:00:00.000Z
+                             */
+                            until: string;
+                            reason: components["schemas"]["PauseReason"];
+                        }[];
+                    };
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnauthorizedError"];
+                };
+            };
+            /** @description internal_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalError"];
+                };
+            };
+        };
+    };
+    listFailedJobs: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failed jobs, most recent first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        jobs: components["schemas"]["FailedJob"][];
+                    };
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequestError"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnauthorizedError"];
+                };
+            };
+            /** @description internal_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalError"];
+                };
+            };
+        };
+    };
+    retryFailedJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: number[];
+                } | {
+                    /** @enum {boolean} */
+                    all: true;
+                };
+            };
+        };
+        responses: {
+            /** @description How many were revived. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        retried: number;
+                    };
+                };
+            };
+            /** @description invalid_request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvalidRequestError"];
+                };
+            };
+            /** @description unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnauthorizedError"];
+                };
+            };
+            /** @description internal_error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalError"];
+                };
+            };
+        };
+    };
+    retryParkedSearchChanges: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many were brought back. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        retried: number;
                     };
                 };
             };

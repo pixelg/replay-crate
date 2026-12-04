@@ -1,3 +1,5 @@
+import type { Api } from './budget.ts'
+
 const MINUTE = 60_000
 
 /** Failures in a row that trip a lane's breaker. */
@@ -17,9 +19,11 @@ const MAX_PAUSE_MS = 60 * MINUTE
  */
 export class Breaker {
   /** Failures since the last success or trip. */
-  private failures = 0
+  private failures_ = 0
   /** Trips since the last success: how long the next pause is. */
   private trips = 0
+  /** Failures since the last success, trips or not. */
+  private streak = 0
 
   private readonly tripAfter: number
 
@@ -28,17 +32,31 @@ export class Breaker {
     this.tripAfter = tripAfter
   }
 
+  /** Failures in a row since the API last answered. */
+  get failures(): number {
+    return this.streak
+  }
+
   /** The API answered: start counting again. */
   success(): void {
-    this.failures = 0
+    this.failures_ = 0
     this.trips = 0
+    this.streak = 0
   }
 
   /** Counts a failure; returns how long to pause the lane when this one trips the breaker. */
   failure(): number | null {
-    if (++this.failures < this.tripAfter) return null
-    this.failures = 0
+    this.streak++
+    if (++this.failures_ < this.tripAfter) return null
+    this.failures_ = 0
     this.trips++
     return Math.min(FIRST_PAUSE_MS * 2 ** (this.trips - 1), MAX_PAUSE_MS)
   }
 }
+
+/**
+ * This process's lane breakers, for the Background work page: a lane's runner registers its
+ * breaker while it runs, and `holding()` says whether it has the lane's lease (otherwise another
+ * process runs the lane, and its count is that process's).
+ */
+export const laneBreakers = new Map<Api, { breaker: Breaker; holding: () => boolean }>()

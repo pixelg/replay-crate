@@ -2,6 +2,7 @@ import { createOpenApiHttp } from 'openapi-msw'
 import type { TrackPlaysOverTime } from '@replay-crate/api-client'
 import type { paths } from './api.gen.ts'
 import {
+  backgroundStatus,
   devices,
   podcastSearchResponse,
   spotifyPodcastHits,
@@ -66,7 +67,14 @@ export function pageBy<T>(items: T[], query: { get(name: 'offset' | 'limit'): st
 
 /** A signed-in user with some history: every endpoint the app reads answers with fixtures. */
 export const handlers = {
-  system: [http.get('/api/v1/system/health', ({ response }) => response(200).json({ ok: true }))],
+  system: [
+    http.get('/api/v1/system/health', ({ response }) => response(200).json({ ok: true })),
+    http.get('/api/v1/system/status', ({ response }) => response(200).json(backgroundStatus)),
+    http.get('/api/v1/system/pauses', ({ response }) => response(200).json({ pauses: [] })),
+    http.get('/api/v1/system/jobs/failed', ({ response }) => response(200).json({ jobs: [] })),
+    http.post('/api/v1/system/jobs/retry', ({ response }) => response(200).json({ retried: 0 })),
+    http.post('/api/v1/system/search/retry', ({ response }) => response(200).json({ retried: 0 })),
+  ],
   auth: [
     http.get('/api/v1/auth/me', ({ response }) => response(200).json(pixelg)),
     http.post('/api/v1/auth/logout', ({ response }) => response(204).empty()),

@@ -1,4 +1,6 @@
 import type {
+  BackgroundStatus,
+  FailedJob,
   Device,
   SpotifyPodcastHits,
   NewEpisodes,
@@ -1114,3 +1116,79 @@ export const spotifyPodcastHits: SpotifyPodcastHits = {
   shows: [{ id: 's9', name: 'Sampling Stories', imageUrl: null, listens: 0 }],
   episodes: [{ id: 'e9', name: 'Who Sampled Whom', imageUrl: null, releaseDate: '2026-08-12', durationMs: 50 * MIN, listens: 0 }],
 }
+
+/** Background work with nothing wrong: every lane running, nothing failed, nothing parked. */
+export const backgroundStatus: BackgroundStatus = {
+  lanes: [
+    {
+      api: 'spotify',
+      enabled: true,
+      state: 'running',
+      until: null,
+      reason: null,
+      failures: 0,
+      due: 0,
+      waiting: 3,
+      failed: 0,
+      oldestDue: null,
+      callsAvailable: 180,
+      callsPerDay: 2_500,
+    },
+    {
+      api: 'lastfm',
+      enabled: true,
+      state: 'running',
+      until: null,
+      reason: null,
+      failures: 0,
+      due: 2,
+      waiting: 0,
+      failed: 0,
+      oldestDue: new Date(Date.now() - 60_000).toISOString(),
+      callsAvailable: 9_990,
+      callsPerDay: 50_000,
+    },
+    {
+      api: 'musicbrainz',
+      enabled: true,
+      state: 'running',
+      until: null,
+      reason: null,
+      failures: null,
+      due: 0,
+      waiting: 0,
+      failed: 0,
+      oldestDue: null,
+      callsAvailable: 5_000,
+      callsPerDay: 40_000,
+    },
+  ],
+  search: { engine: 'postgres', waiting: 0, oldestDue: null, parked: 0 },
+  playlists: [],
+  leases: [
+    { name: 'jobs', mine: true, expiresAt: new Date(Date.now() + 60_000).toISOString() },
+    { name: 'sync', mine: true, expiresAt: new Date(Date.now() + 60_000).toISOString() },
+  ],
+}
+
+/** Jobs that failed too often. */
+export const failedJobs: FailedJob[] = [
+  {
+    id: 41,
+    kind: 'track',
+    lane: 'spotify',
+    label: 'Karma Police — Radiohead',
+    attempts: 12,
+    lastError: '502 Bad gateway',
+    failedAt: new Date(Date.now() - 3_600_000).toISOString(),
+  },
+  {
+    id: 42,
+    kind: 'episode',
+    lane: 'spotify',
+    label: 'The Show — Pilot',
+    attempts: 12,
+    lastError: 'fetch failed',
+    failedAt: new Date(Date.now() - 7_200_000).toISOString(),
+  },
+]

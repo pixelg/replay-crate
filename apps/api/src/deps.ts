@@ -22,6 +22,7 @@ import type {
   TopTimeRange,
 } from '@replay-crate/spotify'
 import type { LastfmTag, MusicBrainzArtist, MusicBrainzGenre } from '@replay-crate/metadata'
+import type { CallBudget } from './jobs/budget.ts'
 import type { TokenCipher } from './lib/crypto.ts'
 import type { Analytics } from './search/analytics.ts'
 import type { SearchIndex } from './search/types.ts'
@@ -103,6 +104,8 @@ export type AppDeps = {
   /** Genre lookups: Last.fm when there's an API key, then MusicBrainz. Without both, artists get no genres. */
   lastfm?: LastfmGateway
   musicbrainz?: MusicBrainzGateway
+  /** Spotify's daily budget for background jobs (`JOB_CALLS_PER_DAY`); the default without one. */
+  jobBudget?: CallBudget
   now?: () => Date
   /** Waits between looks at the player after a play. Tests pass one that doesn't. */
   sleep?: (ms: number) => Promise<void>

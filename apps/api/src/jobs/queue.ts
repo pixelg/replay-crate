@@ -281,7 +281,7 @@ export async function runJobs(
           // every job alike: pause the lane instead of failing each artist in turn.
           const until = new Date(now().getTime() + REFUSED_PAUSE_MS)
           await release(db, batch.slice(i), until)
-          await pauseApi(db, api, until, now())
+          await pauseApi(db, api, until, now(), 'refused')
           result.rateLimitedUntil = until
           break run
         } else if (apiError?.status === 429) {
@@ -322,7 +322,7 @@ export async function runJobs(
           if (pauseMs) {
             const until = new Date(now().getTime() + pauseMs)
             await release(db, batch.slice(i + 1), until)
-            await pauseApi(db, api, until, now())
+            await pauseApi(db, api, until, now(), 'breaker')
             result.rateLimitedUntil = until
             result.trippedUntil = until
             break run

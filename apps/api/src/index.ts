@@ -19,8 +19,11 @@ import { createAnalytics, createSearchIndex, isElastic } from './search/engine.t
 setDefaultAutoSelectFamilyAttemptTimeout(2_000)
 
 const db = createDb(ENV.DATABASE_URL)
+// A missing setting (a `pnpm dev` that reloaded after the schema gained it) falls back to the default.
+const budget = safeBudget({ perDay: ENV.JOB_CALLS_PER_DAY, burst: 200 })
 const deps = {
   db,
+  jobBudget: budget,
   cipher: await createTokenCipher(ENV.TOKEN_ENCRYPTION_KEY),
   spotify: createSpotifyGateway(ENV.SPOTIFY_CLIENT_ID),
   redirectUri: ENV.SPOTIFY_REDIRECT_URI,
@@ -56,9 +59,7 @@ if (watchSeconds > 0) {
 }
 
 // Background lookups, one at a time per API: Spotify (e.g. tracks named in an import) within a
-// daily budget, and artists' genres from Last.fm and MusicBrainz. A missing setting (a `pnpm dev`
-// that reloaded after the schema gained it) falls back to the default.
-const budget = safeBudget({ perDay: ENV.JOB_CALLS_PER_DAY, burst: 200 })
+// daily budget, and artists' genres from Last.fm and MusicBrainz.
 shutdownSteps.push(startJobRunners(deps, { spotifyBudget: budget }))
 console.log(`Background Spotify calls: up to ${budget.perDay} a day, ${budget.burst} at once`)
 console.log(`Genres: ${deps.lastfm ? 'Last.fm, then MusicBrainz' : 'MusicBrainz (set LASTFM_API_KEY to try Last.fm first)'}`)

@@ -58,4 +58,6 @@ export const callBudgets = pgTable('call_budgets', {
   tokens: doublePrecision('tokens').notNull(),
   refilledAt: timestamp('refilled_at', { withTimezone: true }).notNull(),
   pausedUntil: timestamp('paused_until', { withTimezone: true }),
+  /** Why the API is paused: `retry_after` (a 429), `refused` (a metadata API's 403) or `breaker` (failing too often). */
+  pausedReason: text('paused_reason'),
 })

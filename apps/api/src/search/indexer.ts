@@ -1,4 +1,4 @@
-import { schema } from '@replay-crate/db'
+import { schema, type Db } from '@replay-crate/db'
 import { sql } from 'drizzle-orm'
 import type { AppDeps } from '../deps.ts'
 import type { EntityType } from '@replay-crate/core'
@@ -325,4 +325,31 @@ async function recordPlays(deps: Pick<AppDeps, 'db' | 'analytics'>, userId: stri
     events,
     ids.filter((id) => !found.has(id)).map((playId) => ({ userId, playId })),
   )
+}
+
+/** A parked change: failed `PARK_AFTER` times and set aside further out than any backoff goes. */
+const isParked = sql`attempts >= ${PARK_AFTER} and run_after > now() + interval '${sql.raw(`${MAX_BACKOFF_MS / 1000} seconds`)}'`
+
+/** The outbox for the Background work page: changes waiting (parked ones apart), the oldest due, and parked ones. */
+export async function outboxStatus(db: Db): Promise<{ waiting: number; oldestDue: Date | null; parked: number }> {
+  const [row] = (
+    (await db.execute(sql`
+      select count(*) filter (where not (${isParked}))::int as waiting,
+        min(run_after) filter (where run_after <= now()) as oldest_due,
+        count(*) filter (where ${isParked})::int as parked
+      from search_outbox`)) as unknown as { rows: Array<{ waiting: number; oldest_due: string | Date | null; parked: number }> }
+  ).rows
+  return {
+    waiting: Number(row?.waiting ?? 0),
+    oldestDue: row?.oldest_due ? new Date(row.oldest_due) : null,
+    parked: Number(row?.parked ?? 0),
+  }
+}
+
+/** Brings parked changes back: due now, their tries counted afresh. Returns how many. */
+export async function retryParked(db: Db): Promise<number> {
+  const result = (await db.execute(sql`update search_outbox set run_after = now(), attempts = 0 where ${isParked} returning id`)) as unknown as {
+    rows: unknown[]
+  }
+  return result.rows.length
 }
