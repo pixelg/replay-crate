@@ -38,6 +38,15 @@ const list = (values: Iterable<string>) =>
     sql`, `,
   )})`
 
+/**
+ * Play ids, cast to bigint so `plays.id in …` uses the primary key (comparing `id::text` scans every
+ * play). Refs that aren't play ids match nothing.
+ */
+export const playIdList = (values: Iterable<string>) => {
+  const ids = [...values].filter((value) => /^\d+$/.test(value))
+  return ids.length ? sql`(${sql.join(ids.map((id) => sql`${id}::bigint`), sql`, `)})` : sql`(null)`
+}
+
 async function rows<T>(db: Db, query: SQL): Promise<T[]> {
   // `execute` is driver-specific; every driver we use (node-postgres, Neon HTTP, PGlite) returns `rows`.
   return ((await db.execute(query)) as unknown as { rows: T[] }).rows
@@ -194,7 +203,7 @@ export async function expand(db: Db, changes: Change[]): Promise<Map<string, Key
       for (const row of await rows<{ playlist_id: string }>(
         db,
         sql`select distinct substring(context_uri from 'spotify:playlist:(.*)') as playlist_id from plays
-            where user_id = ${userId} and context_type = 'playlist' and id::text in ${list(keys.play)}`,
+            where user_id = ${userId} and context_type = 'playlist' and id in ${playIdList(keys.play)}`,
       )) {
         if (row.playlist_id) keys.playlist.add(row.playlist_id)
       }
@@ -385,7 +394,7 @@ const queries: Record<EntityType, (userId: string, ids: Set<string>) => SQL> = {
       t.id as track_id
     from plays p join tracks t on t.id = p.track_id join albums al on al.id = t.album_id
     left join contexts c on c.uri = p.context_uri
-    where p.user_id = ${userId} and p.id::text in ${list(ids)}`,
+    where p.user_id = ${userId} and p.id in ${playIdList(ids)}`,
 
   // A podcast's documents: listens count as plays, and an episode's show stands where a track's artists do.
   show: (userId, ids) => sql`

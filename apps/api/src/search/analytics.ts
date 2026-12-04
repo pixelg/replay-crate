@@ -1,6 +1,7 @@
 import { Client, errors, type estypes } from '@elastic/elasticsearch'
 import type { Db } from '@replay-crate/db'
 import { sql } from 'drizzle-orm'
+import { playIdList } from './docs.ts'
 
 // Listening and search analytics, for the Kibana dashboards (infra/kibana). Elasticsearch only:
 // two indices of events beside the search index.
@@ -83,10 +84,7 @@ export async function playEvents(db: Db, userId: string, ids: string[]): Promise
         c.name as context, p.context_type, p.source, p.ms_played, t.duration_ms
       from plays p join tracks t on t.id = p.track_id join albums al on al.id = t.album_id
       left join contexts c on c.uri = p.context_uri
-      where p.user_id = ${userId} and p.id::text in (${sql.join(
-        ids.map((id) => sql`${id}`),
-        sql`, `,
-      )})`)) as unknown as { rows: Row[] }
+      where p.user_id = ${userId} and p.id in ${playIdList(ids)}`)) as unknown as { rows: Row[] }
   ).rows
   return rows.map((row) => {
     const playedAt = new Date(row.played_at)
