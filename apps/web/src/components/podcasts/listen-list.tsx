@@ -63,12 +63,15 @@ type DayListen = ListenItem & {
   approximate: boolean
 }
 
-/** A day's listens, one per episode: the newest, with the time heard in all of them. */
+/**
+ * A day's listens, one per episode: the newest, with the time heard in all of them. The API joins
+ * them already (so pages count rows); this keeps the list right for listens it gets one by one.
+ */
 function byEpisode(listens: ListenItem[]): DayListen[] {
   const combined = new Map<string, DayListen>()
   for (const listen of listens) {
     const newer = combined.get(listen.episode.id)
-    const estimated = listen.source === 'estimate'
+    const estimated = listen.approximate ?? listen.source === 'estimate'
     combined.set(
       listen.episode.id,
       newer

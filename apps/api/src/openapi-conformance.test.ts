@@ -182,6 +182,8 @@ describe('responses match the spec', () => {
     await call('PUT', '/episodes/{id}/rating', { id: 'talk' }, { rating: 0 })
     await call('GET', '/history/listens')
     await call('GET', '/history/listens?show=pod&offset=0&limit=1')
+    await call('GET', '/history/listens?tz=Europe/Berlin&offset=0&limit=1')
+    await call('GET', '/history/listens?tz=Europe/Berlin&limit=1')
     await call('GET', '/history/listens?offset=0&before=2026-01-01T00:00:00.000Z')
     await call('GET', '/history/listens/shows')
     await call('GET', '/episodes')

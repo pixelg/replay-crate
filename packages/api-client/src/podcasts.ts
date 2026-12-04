@@ -28,7 +28,12 @@ type Scope = { range: '7d' | '30d' | '90d' | '1y' | 'all' } | { period: string }
 /** Which listens History lists: of one show, and ending between `since` (inclusive) and `until` (exclusive). */
 export type ListensFilter = { show?: string; since?: string; until?: string }
 
+/**
+ * Listens as History shows them: each episode's listens on a day in this device's zone joined
+ * into one row, so pages and totals count rows.
+ */
 const listensQuery = ({ show, since, until }: ListensFilter) => ({
+  tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
   ...(show && { show }),
   ...(since && { since }),
   ...(until && { until }),

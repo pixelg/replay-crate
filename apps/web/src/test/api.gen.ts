@@ -327,7 +327,7 @@ export interface paths {
         };
         /**
          * Podcast listening history
-         * @description Episode listens, the most recently ended first. Pass `nextCursor` back as `before` for older ones, or `offset` for numbered pages (which also returns `total`), not both. `show` keeps only listens of that show, and `since` / `until` only listens that ended in that stretch of time.
+         * @description Episode listens, the most recently ended first. Pass `nextCursor` back as `before` for older ones, or `offset` for numbered pages (which also returns `total`), not both. `show` keeps only listens of that show, and `since` / `until` only listens that ended in that stretch of time. With `tz`, each item is a row of History: an episode's listens on one day in that zone, joined (the newest, with the time heard in all of them), and paging and `total` count rows.
          */
         get: operations["listListens"];
         put?: never;
@@ -1662,6 +1662,8 @@ export interface components {
             endPositionMs: number | null;
             /** @enum {string} */
             source: "poll" | "import" | "estimate";
+            /** @description A day's row (with `tz`): whether any of the time heard is an estimate. */
+            approximate?: boolean;
             episode: components["schemas"]["EpisodeSummary"];
         };
         EpisodeSummary: {
@@ -1812,6 +1814,8 @@ export interface components {
                 endPositionMs: number | null;
                 /** @enum {string} */
                 source: "poll" | "import" | "estimate";
+                /** @description A day's row (with `tz`): whether any of the time heard is an estimate. */
+                approximate?: boolean;
             }[];
         };
         LibraryShow: {
@@ -3315,6 +3319,8 @@ export interface operations {
                 since?: string;
                 /** @description Only listens that ended strictly before this time. */
                 until?: string;
+                /** @description Join each episode's listens per day in this IANA zone, as History shows them. */
+                tz?: string;
             };
             header?: never;
             path?: never;
@@ -3332,7 +3338,7 @@ export interface operations {
                         items: components["schemas"]["ListenItem"][];
                         /** @description Where the next page starts; null on the last page. */
                         nextCursor: string | null;
-                        /** @description All listens matching the filters. With `offset` only. */
+                        /** @description All listens (rows, with `tz`) matching the filters. With `offset` only. */
                         total?: number;
                     };
                 };
