@@ -15,25 +15,48 @@ const MAX_BACKOFF_MS = 60 * 60_000
 
 export type DrainResult = { changes: number; indexed: number; removed: number; failed: number; remaining: number }
 
+/** How long a claimed batch is an indexer's; after that it goes back in the outbox (its process died). */
+const CLAIM_LEASE = '10 minutes'
+
+type ClaimRow = { id: string; user_id: string | null; kind: string; ref: string; attempts: number }
+
+const idList = (rows: ClaimRow[]) =>
+  sql`(${sql.join(
+    rows.map((row) => sql`${row.id}`),
+    sql`, `,
+  )})`
+
 /**
- * One batch from the search outbox into the index. Rows are claimed by deleting them, *then*
- * the documents are rebuilt from SQL: a change that lands mid-rebuild inserts a fresh row, so
- * it's never lost. `skip locked` lets two API processes (dev and serve) share the outbox.
- * If indexing fails, the claimed rows go back with a backoff.
+ * One batch from the search outbox into the index. Rows are claimed by moving them to
+ * `search_outbox_claims` in one statement, *then* the documents are rebuilt from SQL: a change
+ * that lands mid-rebuild inserts a fresh outbox row, so it's never lost. `skip locked` lets two
+ * API processes (dev and serve) share the outbox. Done claims are deleted; failed ones go back
+ * with a backoff; those of a process that died mid-batch go back when their lease runs out.
  */
 export async function drainSearchOutbox(
   deps: Pick<AppDeps, 'db' | 'search' | 'analytics'>,
   { batch = BATCH } = {},
 ): Promise<DrainResult> {
   const { db, search } = deps
+  await db.execute(sql`
+    with expired as (
+      delete from search_outbox_claims where claimed_until < now()
+      returning user_id, kind, ref, attempts
+    )
+    insert into search_outbox (user_id, kind, ref, attempts)
+    select user_id, kind, ref, attempts from expired
+    on conflict do nothing`)
   const claimed = (
     (await db.execute(sql`
-      delete from search_outbox where id in (
-        select id from search_outbox where run_after <= now() order by id limit ${batch} for update skip locked
+      with taken as (
+        delete from search_outbox where id in (
+          select id from search_outbox where run_after <= now() order by id limit ${batch} for update skip locked
+        )
+        returning user_id, kind, ref, attempts
       )
-      returning user_id, kind, ref, attempts`)) as unknown as {
-      rows: { user_id: string | null; kind: string; ref: string; attempts: number }[]
-    }
+      insert into search_outbox_claims (user_id, kind, ref, attempts, claimed_until)
+      select user_id, kind, ref, attempts, now() + interval '${sql.raw(CLAIM_LEASE)}' from taken
+      returning id::text as id, user_id, kind, ref, attempts`)) as unknown as { rows: ClaimRow[] }
   ).rows
   const result: DrainResult = { changes: claimed.length, indexed: 0, removed: 0, failed: 0, remaining: 0 }
   if (!claimed.length) return result
@@ -51,20 +74,19 @@ export async function drainSearchOutbox(
   } catch (error) {
     result.failed = claimed.length
     // Back in the queue, later each time: 2s, 4s, 8s… up to an hour.
-    await db
-      .insert(schema.searchOutbox)
-      .values(
-        claimed.map((row) => ({
-          userId: row.user_id,
-          kind: row.kind,
-          ref: row.ref,
-          attempts: row.attempts + 1,
-          runAfter: new Date(Date.now() + Math.min(2_000 * 2 ** row.attempts, MAX_BACKOFF_MS)),
-        })),
+    await db.execute(sql`
+      with failed as (
+        delete from search_outbox_claims where id in ${idList(claimed)}
+        returning user_id, kind, ref, attempts
       )
-      .onConflictDoNothing()
+      insert into search_outbox (user_id, kind, ref, attempts, run_after)
+      select user_id, kind, ref, attempts + 1,
+        now() + least(interval '2 seconds' * power(2, least(attempts, 12)), interval '${sql.raw(`${MAX_BACKOFF_MS / 1000} seconds`)}')
+      from failed
+      on conflict do nothing`)
     throw error
   }
+  await db.execute(sql`delete from search_outbox_claims where id in ${idList(claimed)}`)
   const [waiting] = (
     (await db.execute(sql`select count(*)::int as n from search_outbox where run_after <= now()`)) as unknown as {
       rows: { n: number }[]
