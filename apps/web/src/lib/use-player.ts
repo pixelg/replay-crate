@@ -182,8 +182,9 @@ export function usePlayerControls() {
       const expected = expectedPlayback(previous, command, fetchedAt, Date.now())
       // Transfer, next and the like show nothing ahead of Spotify: nothing to undo if they fail.
       if (expected === previous) return {}
-      queryClient.setQueryData(PLAYBACK_KEY, expected)
-      return { previous, fetchedAt, expected }
+      // What the cache holds: structural sharing stores a copy, so compare against that later.
+      const shown = queryClient.setQueryData(PLAYBACK_KEY, expected)
+      return { previous, fetchedAt, expected: shown }
     },
     onError: (error, _command, context) => {
       // Undo the guess, unless a poll has replaced it since (that's newer than what it replaced).
