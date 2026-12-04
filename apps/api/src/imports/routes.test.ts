@@ -72,6 +72,48 @@ describe('streaming history import', () => {
     expect((await storedPlays()).filter((p) => p.source === 'import')).toHaveLength(1)
   })
 
+  it("doesn't record a polled play again when an import brought it in first (#385)", async () => {
+    await importPlays([{ ts: '2026-09-21T09:00:00Z', trackId: KNOWN }])
+    // The poll sees the same play, its time a little off the export's.
+    const poll = async () => {
+      ctx.spotify.getRecentlyPlayed.mockResolvedValueOnce({
+        items: [play(track(KNOWN, { name: 'Known Song' }), '2026-09-21T09:00:20.000Z')],
+        cursors: null,
+      })
+      ctx.advance(60_000) // past the sync's minimum interval
+      return json(await send('POST', '/api/v1/history/sync'))
+    }
+    expect(await poll()).toMatchObject({ status: 'synced', inserted: 0 })
+    expect(await poll()).toMatchObject({ status: 'synced', inserted: 0 })
+    expect((await storedPlays()).filter((p) => p.playedAt >= new Date('2026-09-21T00:00:00Z'))).toEqual([
+      { trackId: KNOWN, playedAt: new Date('2026-09-21T09:00:00Z'), source: 'import', ms: 200_000 },
+    ])
+  })
+
+  it('still records a play of a short track right after the one an import brought in', async () => {
+    await importPlays([{ ts: '2026-09-21T09:00:00Z', trackId: KNOWN, ms: 40_000 }])
+    // Played twice back to back; the import only had the first, the poll has both (40s apart).
+    const poll = async () => {
+      ctx.spotify.getRecentlyPlayed.mockResolvedValueOnce({
+        items: [
+          play(track(KNOWN, { name: 'Known Song' }), '2026-09-21T09:00:45.000Z'),
+          play(track(KNOWN, { name: 'Known Song' }), '2026-09-21T09:00:05.000Z'),
+        ],
+        cursors: null,
+      })
+      ctx.advance(60_000) // past the sync's minimum interval
+      return json(await send('POST', '/api/v1/history/sync'))
+    }
+    expect(await poll()).toMatchObject({ status: 'synced', inserted: 1 })
+    expect(await poll()).toMatchObject({ status: 'synced', inserted: 0 })
+    expect(
+      (await storedPlays()).filter((p) => p.playedAt >= new Date('2026-09-21T00:00:00Z')).map((p) => [p.playedAt.toISOString(), p.source]),
+    ).toEqual([
+      ['2026-09-21T09:00:00.000Z', 'import'],
+      ['2026-09-21T09:00:45.000Z', 'poll'],
+    ])
+  })
+
   it('takes the file again while the first import still waits on lookups, without starting over', async () => {
     const plays = [
       { ts: '2025-01-01T12:00:00Z', trackId: NEW },

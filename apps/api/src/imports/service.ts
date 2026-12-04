@@ -12,7 +12,8 @@ const { importListens, importPlays, imports, jobs, syncGaps } = schema
  * play: the export's `ts` and the API's `played_at` both mark roughly when it finished.
  * TODO(#19): confirm against a real export and tighten if possible.
  */
-export const DUPLICATE_WINDOW = '90 seconds'
+export const DUPLICATE_WINDOW_MS = 90_000
+export const DUPLICATE_WINDOW = `${DUPLICATE_WINDOW_MS / 1000} seconds`
 const CHUNK = 2_000
 
 export async function createImport(db: Db, userId: string, now: Date): Promise<number> {
