@@ -1,6 +1,7 @@
 import { schema } from '@replay-crate/db'
 import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { pauseSpotify } from '../jobs/budget.ts'
 import { createTestContext, CRON_SECRET, play, track } from '../testing.ts'
 
 describe('POST /api/v1/system/cron/poll', () => {
@@ -34,7 +35,18 @@ describe('POST /api/v1/system/cron/poll', () => {
 
     const res = await poll(CRON_SECRET)
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ users: [{ userId: 'pixelg', inserted: 1 }] })
+    expect(await res.json()).toEqual({ users: [{ userId: 'pixelg', inserted: 1 }], pausedUntil: null })
+  })
+
+  it("asks Spotify nothing while its Retry-After runs", async () => {
+    const until = new Date(ctx.deps.now!().getTime() + 60 * 60_000)
+    await pauseSpotify(ctx.db, until, ctx.deps.now!())
+
+    const res = await poll(CRON_SECRET)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ users: [], pausedUntil: until.toISOString() })
+    expect(ctx.spotify.getRecentlyPlayed).not.toHaveBeenCalled()
+    expect(ctx.spotify.getMyShows).not.toHaveBeenCalled()
   })
 
   it('is disabled when no secret is configured', async () => {

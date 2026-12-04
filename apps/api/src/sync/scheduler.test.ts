@@ -26,7 +26,7 @@ describe('scheduled sync', () => {
 
   it('syncAllUsers records plays for every connected user', async () => {
     ctx.spotify.getRecentlyPlayed.mockResolvedValue({ items: [play(track('a'), '2026-09-21T11:00:00.000Z')], cursors: null })
-    expect(await syncAllUsers(ctx.deps)).toEqual([{ userId: 'pixelg', inserted: 1 }])
+    expect(await syncAllUsers(ctx.deps)).toEqual({ users: [{ userId: 'pixelg', inserted: 1 }], pausedUntil: null })
   })
 
   it('runs after the first delay, then on every interval, until stopped', async () => {
@@ -69,8 +69,13 @@ describe('scheduled sync', () => {
 
   it('a 429 during a sync pauses background calls for every process', async () => {
     ctx.spotify.getRecentlyPlayed.mockRejectedValueOnce(new SpotifyApiError(429, 'slow down', 600))
-    await syncAllUsers(ctx.deps)
-    expect(await pausedUntil(ctx.db, ctx.deps.now!())).toEqual(new Date(ctx.deps.now!().getTime() + 600_000))
+    const until = new Date(ctx.deps.now!().getTime() + 600_000)
+    expect(await syncAllUsers(ctx.deps)).toEqual({ users: [{ userId: 'pixelg', error: 'failed' }], pausedUntil: until })
+    expect(await pausedUntil(ctx.db, ctx.deps.now!())).toEqual(until)
+
+    // Until it passes, the next round asks Spotify nothing.
+    expect(await syncAllUsers(ctx.deps)).toEqual({ users: [], pausedUntil: until })
+    expect(ctx.spotify.getRecentlyPlayed).toHaveBeenCalledOnce()
   })
 
   it('never overlaps a slow run', async () => {

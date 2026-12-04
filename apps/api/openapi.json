@@ -3623,7 +3623,7 @@
         ],
         "responses": {
           "200": {
-            "description": "One result per connected user.",
+            "description": "One result per connected user synced.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3669,10 +3669,20 @@
                           }
                         ]
                       }
+                    },
+                    "pausedUntil": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time",
+                      "example": "2026-09-21T12:00:00.000Z",
+                      "description": "Spotify's Retry-After, when it stopped this round or kept it from starting (then `users` is empty and Spotify wasn't called)."
                     }
                   },
                   "required": [
-                    "users"
+                    "users",
+                    "pausedUntil"
                   ]
                 }
               }

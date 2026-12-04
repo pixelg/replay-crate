@@ -3,7 +3,7 @@ import { requireUser } from '../auth/middleware.ts'
 import type { AppDeps } from '../deps.ts'
 import { jobStatus } from '../jobs/queue.ts'
 import { createRouter, errorResponses, signedIn } from '../lib/openapi.ts'
-import { jsonResponse } from '../lib/schemas.ts'
+import { IsoDateTime, jsonResponse } from '../lib/schemas.ts'
 import { syncAllUsers } from '../sync/all-users.ts'
 
 const health = createRoute({
@@ -54,8 +54,12 @@ const poll = createRoute({
             z.object({ userId: z.string(), error: z.enum(['reauth_required', 'failed']) }),
           ]),
         ),
+        pausedUntil: IsoDateTime.nullable().openapi({
+          description:
+            "Spotify's Retry-After, when it stopped this round or kept it from starting (then `users` is empty and Spotify wasn't called).",
+        }),
       }),
-      'One result per connected user.',
+      'One result per connected user synced.',
     ),
     ...errorResponses('unauthorized', 'cron_disabled'),
   },
@@ -72,7 +76,8 @@ export function systemRoutes(deps: AppDeps) {
       if (!(await secretsMatch(c.req.header('Authorization') ?? '', `Bearer ${deps.cronSecret}`))) {
         return c.json({ error: 'unauthorized' as const }, 401)
       }
-      return c.json({ users: await syncAllUsers(deps) }, 200)
+      const { users, pausedUntil } = await syncAllUsers(deps)
+      return c.json({ users, pausedUntil: pausedUntil?.toISOString() ?? null }, 200)
     })
 }
 
