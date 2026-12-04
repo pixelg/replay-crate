@@ -242,7 +242,8 @@ describe('artist genres', () => {
       await addArtists(...Array.from({ length: 60 }, (_, i): [string, string] => [`a${i}`, `Artist ${i}`]))
       expect(await enqueueGenreLookups(ctx.deps)).toBe(50)
       ctx.lastfm.getArtistTopTags.mockRejectedValue(new MetadataApiError(503, 'Last.fm error 11: Service offline'))
-      expect(await runJobs(ctx.deps, { api: 'lastfm', intervalMs: 0 })).toMatchObject({ retrying: 50 })
+      // Five fail, then the breaker pauses the lane with the rest untried.
+      expect(await runJobs(ctx.deps, { api: 'lastfm', intervalMs: 0 })).toMatchObject({ retrying: 5 })
       expect(await enqueueGenreLookups(ctx.deps)).toBe(0)
       expect(await ctx.db.select({ id: jobs.id }).from(jobs)).toHaveLength(50)
     })

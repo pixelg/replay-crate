@@ -1,7 +1,7 @@
 import { schema, type Db, type Job } from '@replay-crate/db'
 import { MetadataApiError } from '@replay-crate/metadata'
 import { pickImage, SpotifyApiError } from '@replay-crate/spotify'
-import { and, asc, count, eq, gt, inArray, lte, notInArray, sql, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lte, notInArray, sql, type SQL } from 'drizzle-orm'
 import { genreHandlers } from '../genres/jobs.ts'
 import { getAccessToken, ReauthRequiredError } from '../spotify/access-token.ts'
 import { discardEpisode, promoteListens } from '../imports/listens.ts'
@@ -12,6 +12,7 @@ import { parseEpisodeJobRef } from '../podcasts/listens.ts'
 import { refreshShowEpisodes } from '../podcasts/shows.ts'
 import { parseEditJobRef, refuseMoves, sendOldestMove } from '../playlists/edits.ts'
 import { upsertCatalog } from '../sync/catalog.ts'
+import { Breaker } from './breaker.ts'
 import { DEFAULT_BUDGET, pauseApi, pausedUntil, takeCall, type Api, type CallBudget } from './budget.ts'
 import type { JobKind } from './enqueue.ts'
 import type { Handler } from './handler.ts'
@@ -123,6 +124,9 @@ function laneFilter(api: Api): SQL {
     : inArray(jobs.kind, kinds.filter((kind) => handlers[kind].api === api))
 }
 
+/** The lane a kind runs in: an unknown kind lands in Spotify's (see `laneFilter`). */
+export const laneOf = (kind: string): Api => handlers[kind as JobKind]?.api ?? 'spotify'
+
 /** 1 for backfill kinds, else 0: what `claim()` sorts on first. */
 const backfillKinds = (Object.keys(handlers) as JobKind[]).filter((kind) => handlers[kind].backfill)
 const backfillLast = sql<number>`case when ${inArray(jobs.kind, backfillKinds)} then 1 else 0 end`
@@ -132,12 +136,27 @@ const MINUTE = 60_000
 /** 1, 2, 4… minutes, capped at 6 hours. */
 const backoff = (attempts: number) => Math.min(2 ** (attempts - 1) * MINUTE, 6 * 60 * MINUTE)
 
+/**
+ * Failed tries before a job is dead-lettered, unless its handler says otherwise (`failAfter`):
+ * with the backoff above, about 20 hours of trying. Waiting on a user to reconnect doesn't count.
+ */
+export const FAIL_AFTER = 12
+
+/** What a failed try threw, short enough to keep on the job: an API's status, then the message. */
+function describeFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  const text = error instanceof SpotifyApiError || error instanceof MetadataApiError ? `${error.status} ${message}` : message
+  return text.length > 500 ? `${text.slice(0, 499)}…` : text
+}
+
 export type RunResult = {
   done: number
   /** Jobs that failed and will be retried later. */
   retrying: number
-  /** Jobs dropped because there's nothing to fetch (the API says 404/400). */
+  /** Jobs dropped because there's nothing to fetch (the API says 404/400), or given up on (`giveUpAfter`). */
   dropped: number
+  /** Jobs dead-lettered: they failed `FAIL_AFTER` times and wait for a retry by hand. */
+  failed: number
   /**
    * The API asked us to slow down, or a metadata API refused us (403), now or earlier as recorded
    * for every process; when to try again.
@@ -145,6 +164,11 @@ export type RunResult = {
   rateLimitedUntil: Date | null
   /** The day's call budget ran out; when the next call is allowed. */
   budgetUntil: Date | null
+  /**
+   * The lane's circuit breaker tripped (too many failures in a row) and paused it until then; also
+   * in `rateLimitedUntil`, as the pause is recorded like a Retry-After.
+   */
+  trippedUntil: Date | null
   /** The lane's jobs still queued (due now or later). */
   remaining: number
 }
@@ -175,6 +199,7 @@ export async function runJobs(
     limit = 500,
     intervalMs = LANES[api].intervalMs,
     budget = LANES[api].budget,
+    breaker = new Breaker(),
     sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
   }: {
     api?: Api
@@ -182,13 +207,24 @@ export async function runJobs(
     limit?: number
     intervalMs?: number
     budget?: CallBudget
+    /** The lane's breaker; the runner keeps one across runs, otherwise it counts within this run only. */
+    breaker?: Breaker
     sleep?: (ms: number) => Promise<void>
   } = {},
 ): Promise<RunResult> {
   const { db } = deps
   const now = () => deps.now?.() ?? new Date()
   const startedAt = Date.now()
-  const result: RunResult = { done: 0, retrying: 0, dropped: 0, rateLimitedUntil: null, budgetUntil: null, remaining: 0 }
+  const result: RunResult = {
+    done: 0,
+    retrying: 0,
+    dropped: 0,
+    failed: 0,
+    rateLimitedUntil: null,
+    budgetUntil: null,
+    trippedUntil: null,
+    remaining: 0,
+  }
   result.rateLimitedUntil = await pausedUntil(db, now(), api)
   const lane = laneFilter(api)
   const tokens = new Map<string, Promise<string>>()
@@ -230,12 +266,15 @@ export async function runJobs(
         }
         await handler.run(deps, job.ref, { accessToken })
         await db.delete(jobs).where(eq(jobs.id, job.id))
+        breaker.success()
         result.done++
       } catch (error) {
         const apiError = error instanceof SpotifyApiError || error instanceof MetadataApiError ? error : null
         if (apiError && (apiError.status === 404 || apiError.status === 400)) {
           await handler?.gone?.(deps, job.ref, error)
           await db.delete(jobs).where(eq(jobs.id, job.id))
+          // An answer about this one item: the API itself is fine.
+          breaker.success()
           result.dropped++
         } else if (apiError?.status === 403 && api !== 'spotify') {
           // Last.fm or MusicBrainz refusing us (a bad or suspended key, a blocked User-Agent) refuses
@@ -245,10 +284,6 @@ export async function runJobs(
           await pauseApi(db, api, until, now())
           result.rateLimitedUntil = until
           break run
-        } else if (apiError?.status !== 429 && handler?.giveUpAfter && job.attempts + 1 >= handler.giveUpAfter) {
-          await handler.gone?.(deps, job.ref, error)
-          await db.delete(jobs).where(eq(jobs.id, job.id))
-          result.dropped++
         } else if (apiError?.status === 429) {
           // This job and the rest of the batch wait out the API's Retry-After.
           const until = new Date(now().getTime() + (apiError.retryAfter ?? 60) * 1000)
@@ -257,37 +292,61 @@ export async function runJobs(
           result.rateLimitedUntil = until
           break run
         } else {
-          // Includes a user needing to reconnect: their jobs wait (with backoff) until they do.
+          // Includes a user needing to reconnect: their jobs wait (with backoff) until they do, and
+          // are never dead-lettered for it.
+          const reauth = error instanceof ReauthRequiredError
           const attempts = job.attempts + 1
-          await db
-            .update(jobs)
-            .set({
-              attempts,
-              runAfter: new Date(now().getTime() + (error instanceof ReauthRequiredError ? 6 * 60 * MINUTE : backoff(attempts))),
-              lastError: error instanceof Error ? error.message : String(error),
-            })
-            .where(eq(jobs.id, job.id))
-          result.retrying++
+          if (handler?.giveUpAfter && attempts >= handler.giveUpAfter) {
+            await handler.gone?.(deps, job.ref, error)
+            await db.delete(jobs).where(eq(jobs.id, job.id))
+            result.dropped++
+          } else if (!reauth && attempts >= (handler?.failAfter ?? FAIL_AFTER)) {
+            await db
+              .update(jobs)
+              .set({ attempts, lastError: describeFailure(error), failedAt: now() })
+              .where(eq(jobs.id, job.id))
+            result.failed++
+          } else {
+            await db
+              .update(jobs)
+              .set({
+                attempts,
+                runAfter: new Date(now().getTime() + (reauth ? 6 * 60 * MINUTE : backoff(attempts))),
+                lastError: describeFailure(error),
+              })
+              .where(eq(jobs.id, job.id))
+            result.retrying++
+          }
+          // One user's lapsed grant says nothing about the API.
+          const pauseMs = reauth ? null : breaker.failure()
+          if (pauseMs) {
+            const until = new Date(now().getTime() + pauseMs)
+            await release(db, batch.slice(i + 1), until)
+            await pauseApi(db, api, until, now())
+            result.rateLimitedUntil = until
+            result.trippedUntil = until
+            break run
+          }
         }
       }
     }
   }
 
-  const [left] = await db.select({ n: count() }).from(jobs).where(lane)
+  const [left] = await db.select({ n: count() }).from(jobs).where(and(lane, isNull(jobs.failedAt)))
   result.remaining = left?.n ?? 0
   return result
 }
 
 /**
  * Reserves up to `n` due jobs, backfill last and otherwise oldest due first: one statement picks
- * them (skipping any another runner is reserving right now) and pushes their `run_after` out by
- * `CLAIM_MS`.
+ * them (skipping any another runner is reserving right now, and dead-lettered ones) and pushes
+ * their `run_after` out by `CLAIM_MS`.
  */
 async function claim(db: Db, n: number, now: Date, lane: SQL): Promise<Job[]> {
   const due = db
     .select({ id: jobs.id })
     .from(jobs)
-    .where(and(lte(jobs.runAfter, now), lane))
+    .where(and(lte(jobs.runAfter, now), isNull(jobs.failedAt), lane))
     .orderBy(asc(backfillLast), asc(jobs.runAfter), asc(jobs.id))
     .limit(n)
     .for('update', { skipLocked: true })
@@ -313,4 +372,97 @@ export async function jobStatus(db: Db, userId: string) {
     .from(jobs)
     .where(and(eq(jobs.userId, userId), gt(jobs.attempts, 0)))
   return { pending: pending?.n ?? 0, failing: failing?.n ?? 0 }
+}
+
+/** A dead-lettered job, as the health panel lists it. */
+export type FailedJob = {
+  id: number
+  kind: string
+  ref: string
+  userId: string | null
+  lane: Api
+  attempts: number
+  lastError: string | null
+  failedAt: Date
+  createdAt: Date
+}
+
+/** Dead-lettered jobs, most recently failed first; `where` narrows them (e.g. to what one user may see). */
+export async function listFailedJobs(db: Db, { where, limit = 50 }: { where?: SQL; limit?: number } = {}): Promise<FailedJob[]> {
+  const rows = await db
+    .select()
+    .from(jobs)
+    .where(and(isNotNull(jobs.failedAt), where))
+    .orderBy(desc(jobs.failedAt), desc(jobs.id))
+    .limit(limit)
+  return rows.map((job) => ({
+    id: job.id,
+    kind: job.kind,
+    ref: job.ref,
+    userId: job.userId,
+    lane: laneOf(job.kind),
+    attempts: job.attempts,
+    lastError: job.lastError,
+    failedAt: job.failedAt!,
+    createdAt: job.createdAt,
+  }))
+}
+
+/**
+ * Revives dead-lettered jobs, by id or a whole lane (or all of them, `{}`): due now, with their
+ * tries counted afresh (`last_error` stays until the next failure). `where` narrows them, as in
+ * `listFailedJobs`. Returns how many it revived.
+ */
+export async function retryJobs(
+  db: Db,
+  which: number[] | { lane?: Api },
+  { now = new Date(), where }: { now?: Date; where?: SQL } = {},
+): Promise<number> {
+  if (Array.isArray(which) && !which.length) return 0
+  const revived = await db
+    .update(jobs)
+    .set({ failedAt: null, attempts: 0, runAfter: now })
+    .where(
+      and(
+        isNotNull(jobs.failedAt),
+        Array.isArray(which) ? inArray(jobs.id, which) : which.lane ? laneFilter(which.lane) : undefined,
+        where,
+      ),
+    )
+    .returning({ id: jobs.id })
+  return revived.length
+}
+
+/** One lane's queue for the health panel. */
+export type LaneStats = {
+  lane: Api
+  /** Jobs due now. */
+  due: number
+  /** Jobs scheduled later: backing off, waiting out a pause, or reserved by a runner right now. */
+  waiting: number
+  /** Dead-lettered jobs. */
+  failed: number
+  /** When the longest-waiting due job became due; null when none is due. */
+  oldestDue: Date | null
+}
+
+/** Each lane's queue: due, waiting, dead-lettered, and how long the oldest due job has waited. */
+export async function laneStats(db: Db, now: Date = new Date()): Promise<LaneStats[]> {
+  const at = sql`${now.toISOString()}::timestamptz`
+  return Promise.all(
+    (Object.keys(LANES) as Api[]).map(async (lane) => {
+      const [row] = await db
+        .select({
+          due: sql<number>`count(*) filter (where ${jobs.failedAt} is null and ${jobs.runAfter} <= ${at})`.mapWith(Number),
+          waiting: sql<number>`count(*) filter (where ${jobs.failedAt} is null and ${jobs.runAfter} > ${at})`.mapWith(Number),
+          failed: sql<number>`count(*) filter (where ${jobs.failedAt} is not null)`.mapWith(Number),
+          oldestDue: sql<Date | null>`min(${jobs.runAfter}) filter (where ${jobs.failedAt} is null and ${jobs.runAfter} <= ${at})`.mapWith(
+            jobs.runAfter,
+          ),
+        })
+        .from(jobs)
+        .where(laneFilter(lane))
+      return { lane, due: row?.due ?? 0, waiting: row?.waiting ?? 0, failed: row?.failed ?? 0, oldestDue: row?.oldestDue ?? null }
+    }),
+  )
 }

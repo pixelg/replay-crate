@@ -1,5 +1,6 @@
 import type { AppDeps } from '../deps.ts'
 import { enqueueGenreLookups } from '../genres/jobs.ts'
+import { Breaker } from './breaker.ts'
 import type { Api, CallBudget } from './budget.ts'
 import { leaseKeeper, PROCESS_ID } from './lease.ts'
 import { LANES, runJobs } from './queue.ts'
@@ -51,6 +52,8 @@ export function startJobRunner(
   let timer: ReturnType<typeof setTimeout> | undefined
   let pausedUntil = 0
   let loggedPause = 0
+  // In memory: only the lease holder runs the lane, and the trip it records is shared by `pauseApi()`.
+  const breaker = new Breaker()
 
   async function loop() {
     let wait = idleMs
@@ -60,18 +63,22 @@ export function startJobRunner(
       if (!stopped && held !== was) log.info(held ? `${tag} running background jobs` : `${tag} another process runs background jobs; standing by`)
       if (held && Date.now() >= pausedUntil) {
         await beforeRun?.()
-        const result = await runJobs(deps, { api, budget })
-        if (result.done || result.retrying || result.dropped) {
+        const result = await runJobs(deps, { api, budget, breaker })
+        if (result.done || result.retrying || result.dropped || result.failed) {
           log.info(
-            `${tag} ${result.done} done, ${result.retrying} retrying, ${result.dropped} dropped, ${result.remaining} left`,
+            `${tag} ${result.done} done, ${result.retrying} retrying, ${result.dropped} dropped, ${result.failed} failed, ${result.remaining} left`,
           )
         }
-        // The API's Retry-After (recorded for every process), or the day's budget spent: wait it out.
+        // The API's Retry-After (recorded for every process), the breaker's pause, or the day's budget spent: wait it out.
         const until = result.rateLimitedUntil ?? result.budgetUntil
         if (until) {
           pausedUntil = until.getTime()
           if (result.rateLimitedUntil && loggedPause !== pausedUntil) {
-            log.info(`${tag} ${NAMES[api]} asked us to wait until ${result.rateLimitedUntil.toISOString()}`)
+            log.info(
+              result.trippedUntil
+                ? `${tag} ${NAMES[api]} keeps failing; pausing its jobs until ${result.trippedUntil.toISOString()}`
+                : `${tag} ${NAMES[api]} asked us to wait until ${result.rateLimitedUntil.toISOString()}`,
+            )
             loggedPause = pausedUntil
           }
         } else if (result.done > 0 && (result.remaining > 0 || beforeRun)) {

@@ -22,6 +22,15 @@ export type Handler = {
    * anything waiting on it. `error` is what the last try threw.
    */
   gone?: (deps: AppDeps, ref: string, error: unknown) => Promise<void>
-  /** Stop retrying after this many failed tries and treat the job as gone (default: retry forever). */
+  /**
+   * Stop retrying after this many failed tries and treat the job as gone: `gone` cleans up and the
+   * job is deleted, never dead-lettered. For handlers whose failures have somewhere to go (the
+   * genre chain moves the artist on); set it below `failAfter` or it never comes into play.
+   */
   giveUpAfter?: number
+  /**
+   * Failed tries before the job is dead-lettered (`failed_at`): kept, but no longer retried until
+   * `retryJobs()` revives it. Default `FAIL_AFTER` (about a day of backoff).
+   */
+  failAfter?: number
 }

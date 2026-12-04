@@ -1,7 +1,7 @@
 import { genreKey, pickGenres, type PickedGenre, type WeightedTag } from '@replay-crate/core'
 import { schema, type Db, type GenreSource } from '@replay-crate/db'
 import { MetadataApiError } from '@replay-crate/metadata'
-import { count, eq, inArray, sql } from 'drizzle-orm'
+import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm'
 import type { AppDeps } from '../deps.ts'
 import { enqueue, type JobKind } from '../jobs/enqueue.ts'
 import type { Handler } from '../jobs/handler.ts'
@@ -173,8 +173,12 @@ export async function enqueueGenreLookups(deps: AppDeps): Promise<number> {
   if (!deps.musicbrainz && !deps.lastfm) return 0
   const now = deps.now?.() ?? new Date()
   // Every genre job counts, failing ones too: while an API is down (or its key is bad), lookups
-  // back off instead of each round queueing a fresh batch to fail.
-  const [waiting] = await db.select({ n: count() }).from(jobs).where(inArray(jobs.kind, [...GENRE_KINDS]))
+  // back off instead of each round queueing a fresh batch to fail. Dead-lettered ones don't: they
+  // wait on a retry by hand, and would otherwise hold the sweep up for good.
+  const [waiting] = await db
+    .select({ n: count() })
+    .from(jobs)
+    .where(and(inArray(jobs.kind, [...GENRE_KINDS]), isNull(jobs.failedAt)))
   if ((waiting?.n ?? 0) >= LOW_WATER) return 0
 
   const kind: JobKind = deps.lastfm ? 'genres-lastfm' : 'genres-mb-id'

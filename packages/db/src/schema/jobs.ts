@@ -5,7 +5,8 @@ import { users } from './auth.ts'
  * Background work that calls an outside API one item at a time: Spotify (batch lookups were
  * removed in Feb 2026), e.g. fetching tracks named in an import, or Last.fm and MusicBrainz for
  * artists' genres. A row exists only while the work is pending: done jobs are deleted, failures
- * are retried later with backoff.
+ * are retried later with backoff, and a job that keeps failing is dead-lettered (`failed_at`) until
+ * someone retries it.
  */
 export const jobs = pgTable(
   'jobs',
@@ -19,7 +20,13 @@ export const jobs = pgTable(
     userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
     attempts: integer('attempts').notNull().default(0),
     runAfter: timestamp('run_after', { withTimezone: true }).notNull().defaultNow(),
+    /** What the latest failed try threw (status and message for an API's answer). */
     lastError: text('last_error'),
+    /**
+     * Set when the job failed too many times to keep retrying (dead-lettered): no runner claims it
+     * and enqueueing it again leaves it be, until `retryJobs()` revives it.
+     */
+    failedAt: timestamp('failed_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [unique('jobs_kind_ref_key').on(t.kind, t.ref), index('jobs_run_after_idx').on(t.runAfter)],
