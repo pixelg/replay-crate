@@ -23,7 +23,10 @@ export const shows = pgTable('shows', {
   imageUrl: text('image_url'),
   /** ~64px, for list rows. */
   thumbUrl: text('thumb_url'),
-  /** When its latest episodes were last fetched (followed shows only). */
+  /**
+   * When anyone last fetched its latest episodes. Superseded by `user_shows.episodes_checked_at`
+   * (the refresh is per user); still written, read by nothing.
+   */
   episodesCheckedAt: timestamp('episodes_checked_at', { withTimezone: true }),
   ...timestamps,
 })
@@ -156,6 +159,8 @@ export const userShows = pgTable(
       .notNull()
       .references(() => shows.id),
     addedAt: timestamp('added_at', { withTimezone: true }).notNull(),
+    /** When the show's latest episodes, with this user's resume points, were last fetched (the `show` job). */
+    episodesCheckedAt: timestamp('episodes_checked_at', { withTimezone: true }),
   },
   (t) => [primaryKey({ columns: [t.userId, t.showId] })],
 )

@@ -1,6 +1,6 @@
 import { schema, type Db } from '@replay-crate/db'
 import type { SpotifyPlaybackState, SpotifyPlayable } from '@replay-crate/spotify'
-import { and, eq, isNotNull, sql } from 'drizzle-orm'
+import { and, eq, isNotNull, or, sql } from 'drizzle-orm'
 import type { AppDeps } from '../deps.ts'
 import { saveMove, sendPendingMoves } from '../playlists/edits.ts'
 
@@ -22,14 +22,16 @@ const urisOf = (item: SpotifyPlayable) => [item.uri, ...(item.type === 'track' &
 
 /**
  * Which of Up next is the rest of the playing playlist, by position: null unless one of the user's
- * playlists (whose items Replay Crate keeps) plays with shuffle off. Spotify lists the user's own
- * queue first, so the playlist's part is the longest tail of `queue` that runs through the
- * playlist in order, up to the end of either.
+ * playlists (whose items Replay Crate keeps) plays with shuffle off, and it's theirs or
+ * collaborative (a move reorders it). Spotify lists the user's own queue first, so the playlist's
+ * part is the longest tail of `queue` that runs through the playlist in order, up to the end of
+ * either. A playlist can hold the same run twice (`[A, B, …, A, B]`): the run straight after the
+ * playing item is the one playing, and without one there, the last.
  */
 export async function upNextInPlaylist(
   db: Db,
   userId: string,
-  state: Pick<SpotifyPlaybackState, 'context' | 'shuffle_state'> | null,
+  state: Pick<SpotifyPlaybackState, 'context' | 'shuffle_state' | 'item'> | null,
   queue: SpotifyPlayable[],
 ): Promise<UpNextPlaylist | null> {
   const context = state?.context
@@ -41,7 +43,13 @@ export async function upNextInPlaylist(
     .select({ name: playlists.name })
     .from(playlists)
     .innerJoin(userPlaylists, and(eq(userPlaylists.playlistId, playlists.id), eq(userPlaylists.userId, userId)))
-    .where(and(eq(playlists.id, playlistId), isNotNull(playlists.itemsSnapshotId)))
+    .where(
+      and(
+        eq(playlists.id, playlistId),
+        isNotNull(playlists.itemsSnapshotId),
+        or(eq(playlists.ownerId, userId), eq(playlists.collaborative, true)),
+      ),
+    )
   if (!playlist) return null
 
   const entries = (
@@ -52,7 +60,17 @@ export async function upNextInPlaylist(
       order by position`)) as unknown as { rows: { position: number; uri: string }[] }
   ).rows
   const matches = (q: number, e: number) => urisOf(queue[q]!).includes(entries[e]!.uri)
+  // Where a run starting right after the playing item would start in the playlist.
+  const playing = state.item ? urisOf(state.item) : []
+  const afterPlaying = new Set(entries.flatMap((entry, e) => (playing.includes(entry.uri) ? [e + 1] : [])))
 
+  const found = (start: number, e: number, run: number): UpNextPlaylist => ({
+    id: playlistId,
+    name: playlist.name,
+    positions: queue.map((_, q) => (q >= start && q < start + run ? entries[e + q - start]!.position : null)),
+  })
+  // The last full run from the first tail of Up next that has any, for when none follows the playing item.
+  let fallback: { start: number; e: number; run: number } | null = null
   for (let start = 0; start < queue.length; start++) {
     for (let e = 0; e < entries.length; e++) {
       if (!matches(start, e)) continue
@@ -60,11 +78,11 @@ export async function upNextInPlaylist(
       while (start + run < queue.length && e + run < entries.length && matches(start + run, e + run)) run++
       // The run has to reach the end of Up next, or the end of the playlist (a repeat starting over).
       if (start + run < queue.length && e + run < entries.length) continue
-      const positions = queue.map((_, q) => (q >= start && q < start + run ? entries[e + q - start]!.position : null))
-      return { id: playlistId, name: playlist.name, positions }
+      if (afterPlaying.has(e)) return found(start, e, run)
+      if (!fallback || fallback.start === start) fallback = { start, e, run }
     }
   }
-  return null
+  return fallback && found(fallback.start, fallback.e, fallback.run)
 }
 
 /**

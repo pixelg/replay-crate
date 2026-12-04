@@ -3,6 +3,7 @@ import { SpotifyApiError } from '@replay-crate/spotify'
 import { eq, sql } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ReauthRequiredError } from '../spotify/access-token.ts'
+import { upNextInPlaylist } from './queue-moves.ts'
 import { upsertCatalog } from '../sync/catalog.ts'
 import { createTestContext, episode, paged, playlist, playlistEntry, tokens, track } from '../testing.ts'
 
@@ -231,6 +232,58 @@ describe('player', () => {
     it('leaves Up next alone on shuffle', async () => {
       await send('PUT', '/shuffle', { on: true })
       expect((await json(await get('/queue'))).playlist).toBeNull()
+    })
+
+    it("leaves Up next alone in someone else's playlist the user only follows (#387)", async () => {
+      await ctx.db.update(schema.playlists).set({ ownerId: 'someone-else' }).where(eq(schema.playlists.id, 'mix'))
+      expect((await json(await get('/queue'))).playlist).toBeNull()
+      expect((await send('POST', '/queue/move', { uri: 'spotify:track:four', index: 3, toIndex: 1 })).status).toBe(404)
+      expect(ctx.library.trackIds('mix')).toEqual(['one', 'two', 'three', 'four'])
+
+      // A collaborative one moves like the user's own.
+      await ctx.db.update(schema.playlists).set({ collaborative: true }).where(eq(schema.playlists.id, 'mix'))
+      expect((await json(await get('/queue'))).playlist).toMatchObject({ positions: [null, 1, 2, 3] })
+    })
+  })
+
+  describe('moving in Up next with a run the playlist holds twice (#387)', () => {
+    // a b c a b: playing c, Up next is the second a b, not the first.
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => track(id))
+    beforeEach(async () => {
+      ctx.library.add('loop', [a!, b!, c!, a!, b!], 'Loop')
+      await ctx.app.request('/api/v1/playlists/sync', { method: 'POST', headers: { Cookie: cookie, Origin: ORIGIN } })
+    })
+    const playlist = async () => (await json(await get('/queue'))).playlist
+
+    it('takes the run straight after the playing item', async () => {
+      await send('PUT', '/play', { contextUri: 'spotify:playlist:loop', offset: { position: 2 } })
+      expect(await playlist()).toMatchObject({ id: 'loop', positions: [3, 4] })
+      expect((await send('POST', '/queue/move', { uri: 'spotify:track:b', index: 1, toIndex: 0 })).status).toBe(204)
+      expect(ctx.library.trackIds('loop')).toEqual(['a', 'b', 'c', 'b', 'a'])
+    })
+
+    it('takes the last run when none follows the playing item', async () => {
+      const state = { context: { type: 'playlist' as const, uri: 'spotify:playlist:loop' }, shuffle_state: false, item: null }
+      const found = await upNextInPlaylist(ctx.db, 'pixelg', state, [
+        { ...a!, type: 'track' as const },
+        { ...b!, type: 'track' as const },
+      ])
+      expect(found).toMatchObject({ positions: [3, 4] })
+    })
+
+    it('prefers the run after the playing item to a later one', async () => {
+      // x a b y a b: playing x, Up next [a, b] is the first run, though the last one matches too.
+      const [x, y] = ['x', 'y'].map((id) => track(id))
+      ctx.library.add('twice', [x!, a!, b!, y!, a!, b!], 'Twice')
+      await ctx.app.request('/api/v1/playlists/sync', { method: 'POST', headers: { Cookie: cookie, Origin: ORIGIN } })
+      const state = { context: { type: 'playlist' as const, uri: 'spotify:playlist:twice' }, shuffle_state: false }
+      const queue = [a!, b!].map((t) => ({ ...t, type: 'track' as const }))
+      expect(await upNextInPlaylist(ctx.db, 'pixelg', { ...state, item: { ...x!, type: 'track' } }, queue)).toMatchObject({
+        positions: [1, 2],
+      })
+      expect(await upNextInPlaylist(ctx.db, 'pixelg', { ...state, item: { ...y!, type: 'track' } }, queue)).toMatchObject({
+        positions: [4, 5],
+      })
     })
   })
 
