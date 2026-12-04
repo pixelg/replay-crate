@@ -7,7 +7,7 @@ import { upsertEpisodes } from '../podcasts/catalog.ts'
 import { upsertCatalog } from './catalog.ts'
 import { hasUnsentMoves } from '../playlists/edits.ts'
 
-const { playlistEpisodes, playlistItems, playlists, userPlaylists, users } = schema
+const { playlists, userPlaylists, users } = schema
 
 export type PlaylistSyncResult = {
   /** Playlists the user owns or collaborates on. */
@@ -176,32 +176,59 @@ export async function syncPlaylistItems(
     )
   }
 
-  // Replace the stored items. Not atomic (Neon HTTP has no transactions), but the snapshot
-  // marker is only written last, so an interrupted sync is simply redone next time.
-  await db.delete(playlistItems).where(eq(playlistItems.playlistId, playlistId))
-  await db.delete(playlistEpisodes).where(eq(playlistEpisodes.playlistId, playlistId))
-  for (let i = 0; i < episodeEntries.length; i += CHUNK) {
-    await db.insert(playlistEpisodes).values(
-      episodeEntries.slice(i, i + CHUNK).map(({ entry, episode, position }) => ({
-        playlistId,
-        position,
-        episodeId: episode.id,
-        addedAt: entry.added_at ? new Date(entry.added_at) : null,
-        addedBy: entry.added_by?.id ?? null,
-      })),
-    )
-  }
-  for (let i = 0; i < trackEntries.length; i += CHUNK) {
-    await db.insert(playlistItems).values(
-      trackEntries.slice(i, i + CHUNK).map(({ entry, track, position }) => ({
-        playlistId,
-        position,
-        trackId: track.id!,
-        addedAt: entry.added_at ? new Date(entry.added_at) : null,
-        addedBy: entry.added_by?.id ?? null,
-      })),
-    )
-  }
+  // Replace the stored items in one statement: upsert every position, then drop the positions
+  // Spotify no longer has. Two syncs of one playlist at once can't trip over each other's rows,
+  // readers never see it empty, and a move saved since the check above keeps the order it made.
+  const tracksJson = JSON.stringify(
+    trackEntries.map(({ entry, track, position }) => ({
+      position,
+      item_id: track.id,
+      added_at: entry.added_at ?? null,
+      added_by: entry.added_by?.id ?? null,
+    })),
+  )
+  const episodesJson = JSON.stringify(
+    episodeEntries.map(({ entry, episode, position }) => ({
+      position,
+      item_id: episode.id,
+      added_at: entry.added_at ?? null,
+      added_by: entry.added_by?.id ?? null,
+    })),
+  )
+  const recordset = (json: string) =>
+    sql`jsonb_to_recordset(${json}::jsonb) as x(position int, item_id text, added_at timestamptz, added_by text)`
+  const [written] = (
+    (await db.execute(sql`
+      with go as (select not exists (select 1 from playlist_edits where playlist_id = ${playlistId}) as ok),
+      t as (select * from ${recordset(tracksJson)}),
+      e as (select * from ${recordset(episodesJson)}),
+      put_tracks as (
+        insert into playlist_items (playlist_id, position, track_id, added_at, added_by)
+        select ${playlistId}, t.position, t.item_id, t.added_at, t.added_by from t where (select ok from go)
+        on conflict (playlist_id, position) do update
+          set track_id = excluded.track_id, added_at = excluded.added_at, added_by = excluded.added_by
+          where (playlist_items.track_id, playlist_items.added_at, playlist_items.added_by)
+            is distinct from (excluded.track_id, excluded.added_at, excluded.added_by)
+      ),
+      put_episodes as (
+        insert into playlist_episodes (playlist_id, position, episode_id, added_at, added_by)
+        select ${playlistId}, e.position, e.item_id, e.added_at, e.added_by from e where (select ok from go)
+        on conflict (playlist_id, position) do update
+          set episode_id = excluded.episode_id, added_at = excluded.added_at, added_by = excluded.added_by
+          where (playlist_episodes.episode_id, playlist_episodes.added_at, playlist_episodes.added_by)
+            is distinct from (excluded.episode_id, excluded.added_at, excluded.added_by)
+      ),
+      drop_tracks as (
+        delete from playlist_items
+        where playlist_id = ${playlistId} and (select ok from go) and position not in (select position from t)
+      ),
+      drop_episodes as (
+        delete from playlist_episodes
+        where playlist_id = ${playlistId} and (select ok from go) and position not in (select position from e)
+      )
+      select ok from go`)) as unknown as { rows: { ok: boolean }[] }
+  ).rows
+  if (!written?.ok) return null
   await db
     .update(playlists)
     .set({ itemsSnapshotId: snapshotId, itemCount: entries.length })

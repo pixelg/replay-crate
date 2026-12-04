@@ -3,6 +3,7 @@ import { SpotifyApiError } from '@replay-crate/spotify'
 import { asc, eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { runJobs } from '../jobs/queue.ts'
+import { syncPlaylistItems } from '../sync/playlists.ts'
 import { createTestContext, play, track } from '../testing.ts'
 
 const ORIGIN = 'http://127.0.0.1:5173'
@@ -109,6 +110,16 @@ describe('playlist management', () => {
         snapshotId: 'road-v2',
       })
       expect(await storedOrder('road')).toEqual(['x', 'a', 'b', 'c', 'd'])
+    })
+
+    it('keeps the playlist whole when two re-reads of it overlap', async () => {
+      await ctx.spotify.reorderPlaylistItems('access-1', 'road', { rangeStart: 3, insertBefore: 0 })
+      const [first, second] = await Promise.all([
+        syncPlaylistItems(ctx.deps, 'access-1', 'road'),
+        syncPlaylistItems(ctx.deps, 'access-1', 'road'),
+      ])
+      expect([first, second]).toEqual([4, 4])
+      expect(await storedOrder('road')).toEqual(['d', 'a', 'b', 'c'])
     })
 
     it('reads the playlist again once its moves are sent, picking up changes made in Spotify', async () => {
