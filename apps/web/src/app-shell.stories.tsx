@@ -185,6 +185,22 @@ export const LogsOut = meta.story({
   },
 })
 
+export const LogsOutOffline = meta.story({
+  beforeEach({ msw }) {
+    // The logout request never gets an answer; the API still thinks the user is signed in.
+    msw.use(http.post('/api/v1/auth/logout', () => HttpResponse.error()))
+  },
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  play: async ({ canvas, userEvent }) => {
+    const sidebar = await canvas.findByRole('complementary')
+    await userEvent.click(within(sidebar).getByRole('button', { name: 'Account: Pixel G' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Log out' }))
+    // The tab leaves the account anyway, instead of staying put with no word.
+    await expect(await canvas.findByRole('button', { name: 'Connect Spotify' })).toBeVisible()
+    await expect(canvas.queryByRole('complementary')).toBeNull()
+  },
+})
+
 export const SidebarNav = meta.story({
   globals: { viewport: { value: 'desktop', isRotated: false } },
   play: async ({ canvas }) => {
