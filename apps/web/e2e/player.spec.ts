@@ -34,7 +34,7 @@ test('controls playback from the player page', async ({ page, isMobile }) => {
   await expect(main.getByText('Nothing queued after this.')).toBeVisible()
 
   // Move playback to the phone: it becomes the active device, and it has no volume control.
-  await main.getByRole('button', { name: 'Play on Phone', exact: true }).click()
+  await main.getByRole('button', { name: 'Play here: Phone', exact: true }).click()
   await expect(main.getByText(/^Playing here/)).toHaveCount(1)
   await expect(main.getByText("Phone doesn't let apps change its volume.")).toBeVisible()
 })

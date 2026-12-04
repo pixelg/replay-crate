@@ -34,22 +34,17 @@ const day = { first: '2011-06-01', last: '2026-09-28', onJump }
 export const Rail = meta.story({
   play: async ({ canvas, userEvent }) => {
     const rail = within(await canvas.findByRole('navigation', { name: 'Timeline' }))
-    await expect(rail.getByRole('button', { name: '2019, 9,050 plays' })).toHaveAttribute('aria-expanded', 'true')
-    await expect(rail.getByRole('link', { name: /^March 2019, / })).toHaveAttribute('data-in-view', 'true')
-    await expect(rail.getByRole('link', { name: /^March 2019, / })).toHaveAttribute('href', expect.stringContaining('before='))
+    await expect(rail.getByRole('button', { name: '2019 9.1K plays' })).toHaveAttribute('aria-expanded', 'true')
+    await expect(rail.getByRole('link', { name: /^Mar .+ in 2019$/ })).toHaveAttribute('data-in-view', 'true')
+    await expect(rail.getByRole('link', { name: /^Mar .+ in 2019$/ })).toHaveAttribute('href', expect.stringContaining('before='))
     await expect(rail.getByRole('link', { name: 'Now' })).toBeVisible()
 
     // 2014 had a quiet stretch: only September on.
-    await userEvent.click(rail.getByRole('button', { name: /^2014, / }))
-    const months = within(rail.getByRole('button', { name: /^2014, / }).closest('li')!).getAllByRole('link')
-    await expect(months.map((link) => link.getAttribute('aria-label')?.split(',')[0])).toEqual([
-      'December 2014',
-      'November 2014',
-      'October 2014',
-      'September 2014',
-    ])
-    await userEvent.click(rail.getByRole('button', { name: /^2014, / }))
-    await expect(rail.queryByRole('link', { name: /^September 2014/ })).toBeNull()
+    await userEvent.click(rail.getByRole('button', { name: /^2014 / }))
+    const months = within(rail.getByRole('button', { name: /^2014 / }).closest('li')!).getAllByRole('link')
+    await expect(months.map((link) => link.getAttribute('aria-label')?.split(' ')[0])).toEqual(['Dec', 'Nov', 'Oct', 'Sep'])
+    await userEvent.click(rail.getByRole('button', { name: /^2014 / }))
+    await expect(rail.queryByRole('link', { name: /^Sep .+ in 2014$/ })).toBeNull()
   },
 })
 
@@ -64,7 +59,7 @@ export const Drawer = meta.story({
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Timeline' }))
     const drawer = within(await screen.findByRole('dialog', { name: 'Timeline' }))
-    await expect(drawer.getByRole('link', { name: /^March 2019, / })).toHaveAttribute('data-in-view', 'true')
+    await expect(drawer.getByRole('link', { name: /^Mar .+ in 2019$/ })).toHaveAttribute('data-in-view', 'true')
     await expect(drawer.getByRole('link', { name: 'Now' })).toBeVisible()
 
     // On this day is a switch away.
@@ -92,7 +87,7 @@ export const DrawerClosesOnALink = meta.story({
     const drawer = within(await screen.findByRole('dialog', { name: 'Timeline' }))
     // Nothing on this day: no switch, straight to the months.
     await expect(drawer.queryByRole('button', { name: 'On this day' })).toBeNull()
-    await userEvent.click(drawer.getByRole('link', { name: /^March 2019, / }))
+    await userEvent.click(drawer.getByRole('link', { name: /^Mar .+ in 2019$/ }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Timeline' })).toBeNull())
   },
 })

@@ -19,7 +19,7 @@ export const OnlyAvailable = meta.story({
   args: { devices: available },
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/^Playing here/)).toBeVisible()
-    await expect(canvas.getByRole('button', { name: 'Play on Pixel Phone' })).toBeEnabled()
+    await expect(canvas.getByRole('button', { name: 'Play here: Pixel Phone' })).toBeEnabled()
     await expect(canvas.queryByRole('region', { name: 'Played on before' })).toBeNull()
   },
 })
@@ -30,10 +30,10 @@ export const PlayedOnBefore = meta.story({
     await expect(before.getByText('TV · Last used 2 days ago')).toBeVisible()
     // Spotify can't address the car stereo at all, so it can't be tried; only forgotten.
     await expect(before.getByText('Car Stereo')).toBeVisible()
-    await expect(before.queryByRole('button', { name: 'Try playing on Car Stereo' })).toBeNull()
+    await expect(before.queryByRole('button', { name: 'Try here: Car Stereo' })).toBeNull()
     await expect(before.getByRole('button', { name: 'Options for Car Stereo' })).toBeVisible()
 
-    await userEvent.click(before.getByRole('button', { name: 'Try playing on Living Room TV' }))
+    await userEvent.click(before.getByRole('button', { name: 'Try here: Living Room TV' }))
     await expect(args.onPlayHere).toHaveBeenCalledWith('living-room')
   },
 })
@@ -42,7 +42,7 @@ export const NothingOpen = meta.story({
   args: { devices: devices.filter((device) => !device.isAvailable) },
   play: async ({ canvas }) => {
     await expect(canvas.getByText(/No devices have Spotify open/)).toBeVisible()
-    await expect(canvas.getByRole('button', { name: 'Try playing on Living Room TV' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Try here: Living Room TV' })).toBeVisible()
   },
 })
 

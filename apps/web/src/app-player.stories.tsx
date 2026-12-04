@@ -95,7 +95,7 @@ export const Player = meta.story({
     await expect(queued('Crate Digger').queryByRole('button', { name: /^Rating/ })).toBeNull()
     await expect(queued('Sunday Morning Static').queryByText(/^Rated/)).toBeNull()
     await expect(await main.findByText(/^Playing here/)).toBeVisible()
-    await expect(main.getByRole('button', { name: `Play on ${devices[1]!.name}` })).toBeEnabled()
+    await expect(main.getByRole('button', { name: `Play here: ${devices[1]!.name}` })).toBeEnabled()
     // Player is in the sidebar and marked as the current page.
     await expect(canvas.getAllByRole('link', { name: 'Player' }).find((link) => link.checkVisibility())).toHaveAttribute('aria-current', 'page')
   },
@@ -197,7 +197,7 @@ export const PlayerControls = meta.story({
     await userEvent.keyboard('{ArrowLeft}')
     await waitFor(() => expect(playerRequests).toHaveBeenCalledWith('volume', { percent: 69 }))
 
-    await userEvent.click(canvas.getByRole('button', { name: `Play on ${devices[2]!.name}` }))
+    await userEvent.click(canvas.getByRole('button', { name: `Play here: ${devices[2]!.name}` }))
     await waitFor(() =>
       expect(playerRequests.mock.calls).toEqual(
         expect.arrayContaining([
@@ -374,7 +374,7 @@ export const PlayerNothingActive = meta.story({
     await expect(await canvas.findByText(/Nothing is playing\. Open Spotify somewhere, or pick a device below/)).toBeVisible()
     await expect(canvas.queryByRole('heading', { name: 'Up next' })).toBeNull()
     // Picking a device starts playback there.
-    await userEvent.click(await canvas.findByRole('button', { name: `Play on ${devices[1]!.name}` }))
+    await userEvent.click(await canvas.findByRole('button', { name: `Play here: ${devices[1]!.name}` }))
     await waitFor(() => expect(playerRequests).toHaveBeenCalledWith('transfer', { deviceId: 'phone', play: true }))
   },
 })
@@ -396,7 +396,7 @@ export const PlayerTriesDevicePlayedOnBefore = meta.story({
     const main = within(await canvas.findByRole('main'))
     const before = within(await main.findByRole('region', { name: 'Played on before' }))
     await expect(before.getByText('TV · Last used 2 days ago')).toBeVisible()
-    await userEvent.click(before.getByRole('button', { name: 'Try playing on Living Room TV' }))
+    await userEvent.click(before.getByRole('button', { name: 'Try here: Living Room TV' }))
     await waitFor(() => expect(playerRequests).toHaveBeenCalledWith('transfer', { deviceId: 'living-room', play: true }))
     // Said on the TV's row, not as a failure of the whole player.
     const row = before.getByText('Living Room TV').closest('li')!
