@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestContext, episode, paged, play, playlist, playlistContext, playlistEntry, track } from '../testing.ts'
 import type { Analytics } from './analytics.ts'
-import { drainSearchOutbox, enqueueEverything } from './indexer.ts'
+import { drainSearchOutbox, enqueueEverything, startSearchIndexer } from './indexer.ts'
 
 const ORIGIN = 'http://127.0.0.1:5173'
 
@@ -134,15 +134,70 @@ describe('search indexing', () => {
     expect(await search('brass')).toEqual([])
   })
 
-  it('puts a failed batch back, to retry later', async () => {
-    await syncPlays(play(brass, '2026-09-21T09:00:00.000Z'))
-    const waiting = (await ctx.db.select().from(schema.searchOutbox)).length
-    vi.spyOn(ctx.deps.search, 'upsert').mockRejectedValueOnce(new Error('index down'))
+  /** An index that refuses any write holding a document for which `rejects` says so. */
+  function rejectDocs(rejects: (doc: { type: string; id: string; name: string }) => boolean) {
+    const upsert = ctx.deps.search.upsert.bind(ctx.deps.search)
+    return vi.spyOn(ctx.deps.search, 'upsert').mockImplementation(async (docs) => {
+      if (docs.some(rejects)) throw new Error('document rejected')
+      return upsert(docs)
+    })
+  }
+  const outbox = () => ctx.db.select().from(schema.searchOutbox)
+  const quiet = { log: { info: vi.fn(), error: vi.fn() } }
 
-    await expect(drainSearchOutbox(ctx.deps)).rejects.toThrow('index down')
-    const retrying = await ctx.db.select().from(schema.searchOutbox)
+  it('puts a failed batch back, to retry later, without a request per row while the index is down', async () => {
+    await syncPlays(play(troy, '2026-09-21T10:00:00.000Z'), play(brass, '2026-09-21T09:00:00.000Z'))
+    const waiting = (await outbox()).length
+    // Even rows that have failed often aren't parked: nothing went through, so it's the index.
+    await ctx.db.update(schema.searchOutbox).set({ attempts: 11 })
+    const upsert = vi.spyOn(ctx.deps.search, 'upsert').mockRejectedValue(new Error('index down'))
+
+    expect(await drainSearchOutbox(ctx.deps, quiet)).toMatchObject({ changes: waiting, failed: waiting, parked: 0, error: new Error('index down') })
+    const retrying = await outbox()
     expect(retrying).toHaveLength(waiting)
+    expect(retrying.every((row) => row.attempts === 12 && row.runAfter > new Date() && row.runAfter < new Date(Date.now() + 2 * 60 * 60_000))).toBe(true)
+    expect(upsert.mock.calls.length).toBeLessThanOrEqual(2 * Math.ceil(Math.log2(waiting + 1)) + 2)
+    expect(await ctx.db.select().from(schema.searchOutboxClaims)).toEqual([])
+  })
+
+  it('lets the rest of a batch through when the index rejects one document', async () => {
+    await syncPlays(play(troy, '2026-09-21T10:00:00.000Z'), play(brass, '2026-09-21T09:00:00.000Z'))
+    const waiting = (await outbox()).length
+    rejectDocs((doc) => doc.type === 'artist' && doc.id === 'loop')
+
+    const result = await drainSearchOutbox(ctx.deps, quiet)
+    expect(result.failed).toBeGreaterThan(0)
+    expect(result.failed).toBeLessThan(waiting)
+    expect(result.parked).toBe(0)
+    expect(await search('reminisce', '&types=track')).toEqual(['track:troy (1)'])
+    // Only what builds The Loop Collective's document waits, once failed.
+    const retrying = await outbox()
+    expect(retrying).toHaveLength(result.failed)
     expect(retrying.every((row) => row.attempts === 1 && row.runAfter > new Date())).toBe(true)
+    expect(await ctx.db.select().from(schema.searchOutboxClaims)).toEqual([])
+  })
+
+  it('parks a change that keeps failing on its own, for a week', async () => {
+    await syncPlays(play(troy, '2026-09-21T10:00:00.000Z'), play(brass, '2026-09-21T09:00:00.000Z'))
+    await ctx.db.update(schema.searchOutbox).set({ attempts: 11 })
+    rejectDocs((doc) => doc.type === 'artist' && doc.id === 'loop')
+
+    const result = await drainSearchOutbox(ctx.deps, quiet)
+    expect(result.parked).toBeGreaterThan(0)
+    expect(result.parked).toBe(result.failed)
+    const sixDays = new Date(Date.now() + 6 * 24 * 60 * 60_000)
+    expect((await outbox()).every((row) => row.attempts === 12 && row.runAfter > sixDays)).toBe(true)
+    expect(await search('reminisce', '&types=track')).toEqual(['track:troy (1)'])
+
+    // The running indexer says so when it parks them.
+    const log = { info: vi.fn(), error: vi.fn() }
+    await ctx.db.update(schema.searchOutbox).set({ attempts: 11, runAfter: new Date(Date.now() - 1_000) })
+    await syncPlays(play(troy, '2026-09-21T11:00:00.000Z'))
+    const stop = startSearchIndexer(ctx.deps, { busyPauseMs: 1, idleMs: 60_000, log })
+    await vi.waitFor(() =>
+      expect(log.error).toHaveBeenCalledWith(expect.stringMatching(/^\[search\] gave up on \d+ changes after 12 tries/), new Error('document rejected')),
+    )
+    stop()
   })
 
   it('keeps a batch claimed while indexing, and only lets go once it is written', async () => {
@@ -218,6 +273,20 @@ describe('search indexing', () => {
     await ctx.db.delete(schema.plays)
     await ctx.indexSearch()
     expect(recordPlays).toHaveBeenCalledWith([], [{ userId: 'pixelg', playId: events[0]!.playId }])
+  })
+
+  it('keeps search work that went through when analytics fails', async () => {
+    const recordPlays = vi.fn<Analytics['recordPlays']>(async () => {
+      throw new Error('analytics down')
+    })
+    ctx.deps.analytics = { recordPlays, recordSearch: vi.fn<Analytics['recordSearch']>(async () => {}) }
+    await syncPlays(play(brass, '2026-09-21T09:00:00.000Z'))
+
+    expect(await drainSearchOutbox(ctx.deps, quiet)).toMatchObject({ failed: 0 })
+    expect(recordPlays).toHaveBeenCalledTimes(1)
+    expect(quiet.log.error).toHaveBeenCalledWith(expect.stringContaining('play analytics failed'), new Error('analytics down'))
+    expect(await outbox()).toEqual([])
+    expect(await search('brass', '&types=track')).toEqual(['track:brass (1)'])
   })
 
   it('only indexes what is in each library', async () => {
