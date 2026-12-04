@@ -99,10 +99,35 @@ const changed = (next: JustPlayed[]) => {
   for (const listener of listeners) listener()
 }
 
+/** Whether two entries are the one play (a rating replaces an entry with a changed copy). */
+const samePlay = (a: JustPlayed, b: JustPlayed) => a.startedAt === b.startedAt && a.play.track.id === b.play.track.id
+
 /** Adds a just-played track, newest first, for `JUST_PLAYED_FOR_MS`. */
 export function addJustPlayed(entry: JustPlayed) {
   changed([entry, ...justPlayed])
-  setTimeout(() => changed(justPlayed.filter((other) => other !== entry)), JUST_PLAYED_FOR_MS)
+  setTimeout(() => changed(justPlayed.filter((other) => !samePlay(other, entry))), JUST_PLAYED_FOR_MS)
+}
+
+/** Whether `entry` is a play of `trackId`: the copy Spotify played, or the recording it belongs to. */
+const isOf = (entry: JustPlayed, trackId: string) => entry.play.track.id === trackId || entry.recordingId === trackId
+
+/** The rating a just-played track shows, or undefined when none is of `trackId`. */
+export function justPlayedRating(trackId: string): number | null | undefined {
+  return justPlayed.find((entry) => isOf(entry, trackId))?.play.track.rating
+}
+
+/**
+ * Shows `rating` on the just-played tracks of `trackId`. They aren't in the query cache, so a
+ * rating's optimistic change (and its rollback) has to reach them here.
+ */
+export function rateJustPlayed(trackId: string, rating: number | null) {
+  let rated = false
+  const next = justPlayed.map((entry) => {
+    if (!isOf(entry, trackId) || entry.play.track.rating === rating) return entry
+    rated = true
+    return { ...entry, play: { ...entry.play, track: { ...entry.play.track, rating } } }
+  })
+  if (rated) changed(next)
 }
 
 /** Forgets every just-played track (between stories, say). */
