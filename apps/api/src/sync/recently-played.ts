@@ -1,7 +1,8 @@
 import { schema, type Db } from '@replay-crate/db'
 import type { PlayHistoryItem, SpotifyContext } from '@replay-crate/spotify'
-import { and, eq, inArray, max } from 'drizzle-orm'
+import { and, eq, gte, inArray, lte, max, sql } from 'drizzle-orm'
 import type { AppDeps } from '../deps.ts'
+import { DUPLICATE_WINDOW_MS } from '../imports/service.ts'
 import { inContext } from '../player/in-context.ts'
 import { getAccessToken } from '../spotify/access-token.ts'
 import { upsertCatalog } from './catalog.ts'
@@ -46,6 +47,65 @@ async function playedFrom(db: Db, items: PlayHistoryItem[]): Promise<Array<Spoti
   )
 }
 
+/**
+ * The polled plays an import already brought in (#385): an import that lands before the poll
+ * does (sync paused by a Retry-After, or the server off while the last 50 plays span weeks) has
+ * the same plays at slightly different times, since the export's `ts` and Spotify's `played_at`
+ * only roughly agree. Each imported play of the same recording within DUPLICATE_WINDOW stands for
+ * at most one polled play, the nearest.
+ *
+ * Only imported plays count, and one for one: polled times are exact, so two plays of a short
+ * track back to back (less than the window apart) are two plays, and the second must still be
+ * recorded when the import only had the first. Comparing with polled plays too would drop it.
+ */
+async function importedAlready<T extends { played_at: string; track: { id: string } }>(
+  db: Db,
+  userId: string,
+  items: T[],
+): Promise<Set<T>> {
+  if (!items.length) return new Set()
+  const times = items.map((item) => new Date(item.played_at).getTime())
+  // Polled ids can be any copy of a recording; plays sit on the canonical track.
+  const ids = [...new Set(items.map((item) => item.track.id))]
+  const resolved = await db
+    .select({ id: schema.tracks.id, recording: sql<string>`track_recording(${schema.tracks.id})` })
+    .from(schema.tracks)
+    .where(inArray(schema.tracks.id, ids))
+  const recordingOf = new Map(resolved.map(({ id, recording }) => [id, recording]))
+  const candidates = await db
+    .select({ id: schema.plays.id, trackId: schema.plays.trackId, at: schema.plays.playedAt })
+    .from(schema.plays)
+    .where(
+      and(
+        eq(schema.plays.userId, userId),
+        eq(schema.plays.source, 'import'),
+        inArray(schema.plays.trackId, [...new Set(recordingOf.values())]),
+        gte(schema.plays.playedAt, new Date(Math.min(...times) - DUPLICATE_WINDOW_MS)),
+        lte(schema.plays.playedAt, new Date(Math.max(...times) + DUPLICATE_WINDOW_MS)),
+      ),
+    )
+  if (!candidates.length) return new Set()
+
+  // Closest pairs first, so a play nearer another polled play isn't taken from it.
+  const pairs = items.flatMap((item, i) =>
+    candidates.flatMap((imported) => {
+      const gap = Math.abs(imported.at.getTime() - times[i]!)
+      return imported.trackId === (recordingOf.get(item.track.id) ?? item.track.id) && gap <= DUPLICATE_WINDOW_MS
+        ? [{ item, imported: imported.id, gap }]
+        : []
+    }),
+  )
+  pairs.sort((a, b) => a.gap - b.gap)
+  const matched = new Set<T>()
+  const used = new Set<number>()
+  for (const { item, imported } of pairs) {
+    if (matched.has(item) || used.has(imported)) continue
+    matched.add(item)
+    used.add(imported)
+  }
+  return matched
+}
+
 /** Records the user's latest plays. Safe to run as often as you like. */
 export async function syncRecentlyPlayed(deps: AppDeps, userId: string): Promise<SyncResult> {
   const { db, spotify } = deps
@@ -74,7 +134,9 @@ export async function syncRecentlyPlayed(deps: AppDeps, userId: string): Promise
         .where(and(eq(schema.plays.userId, userId), inArray(schema.plays.playedAt, items.map((item) => new Date(item.played_at)))))
     : []
   const recorded = new Set(known.map(({ at }) => at.getTime()))
-  const fresh = items.filter((item) => !recorded.has(new Date(item.played_at).getTime()))
+  const unseen = items.filter((item) => !recorded.has(new Date(item.played_at).getTime()))
+  const imported = await importedAlready(db, userId, unseen)
+  const fresh = unseen.filter((item) => !imported.has(item))
   const contexts = await playedFrom(db, fresh)
 
   const inserted = fresh.length
