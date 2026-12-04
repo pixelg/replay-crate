@@ -1,3 +1,5 @@
+// First: it moves the clock that fixtures read as they load.
+import '../src/test/clock.ts'
 import addonA11y from '@storybook/addon-a11y'
 import { definePreview } from '@storybook/react-vite'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'

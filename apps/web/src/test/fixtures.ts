@@ -51,19 +51,13 @@ export const pixelg: Me = { id: 'pixelg', displayName: 'Pixel G', imageUrl: null
 
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
 
-/**
- * Times for plays grouped by day, pinned to calendar days so "Today" and "Yesterday" hold at
- * any time of day (hour offsets from now cross midnight early in the morning).
- */
+// The clock starts at noon (clock.ts), so a few hours back is still today.
 const startOfDay = (daysAgo: number) => {
   const day = new Date()
   day.setHours(0, 0, 0, 0)
   day.setDate(day.getDate() - daysAgo)
   return day.getTime()
 }
-/** `minutes` ago, but never before today's midnight (then a few seconds after it, keeping order). */
-const today = (minutes: number) =>
-  new Date(Math.max(Date.now() - minutes * 60_000, startOfDay(0) + (60 - minutes) * 1_000)).toISOString()
 /** `hour`:00 local time, `daysAgo` days back. */
 const dayAt = (daysAgo: number, hour: number) => new Date(startOfDay(daysAgo) + hour * 3_600_000).toISOString()
 
@@ -111,14 +105,14 @@ const track = (id: string, name: string, artists: string[], album: string): Play
 
 export const plays: PlayItem[] = [
   {
-    playedAt: today(12),
+    playedAt: hoursAgo(0.2),
     msPlayed: null,
     source: 'poll',
     context: { type: 'playlist', uri: 'spotify:playlist:p1', name: 'Late Night Crate', imageUrl: null },
     track: track('t1', 'Brass Monkey Business', ['The Loop Collective', 'MC Vinyl'], 'Dusty Grooves'),
   },
   {
-    playedAt: today(18),
+    playedAt: hoursAgo(0.3),
     msPlayed: null,
     source: 'poll',
     context: { type: 'album', uri: 'spotify:album:a2', name: 'Sunday Sessions', imageUrl: null },
@@ -885,7 +879,7 @@ const listen = (id: number, episode: EpisodeSummary, endedAt: string, listenedMs
 })
 
 export const listens: ListenItem[] = [
-  listen(5, episodes.digging, today(20), 4 * MIN),
+  listen(5, episodes.digging, hoursAgo(20 / 60), 4 * MIN),
   listen(4, episodes.breakbeat, dayAt(1, 9), 10 * MIN, 8 * MIN),
   listen(3, episodes.breakbeat, dayAt(1, 8), 8 * MIN),
   listen(2, episodes.amen, dayAt(3, 18), 38 * MIN),
@@ -902,7 +896,7 @@ export const listensPage: ListensPage = { items: listens, nextCursor: null }
 export const estimatedListen: ListenItem = {
   id: 6,
   startedAt: dayAt(2, 20),
-  endedAt: today(1),
+  endedAt: hoursAgo(1 / 60),
   listenedMs: 30 * MIN,
   startPositionMs: 10 * MIN,
   endPositionMs: 40 * MIN,

@@ -2,6 +2,7 @@ import preview from '#storybook/preview'
 import { createRootRoute, createRouter, RouterProvider, createMemoryHistory } from '@tanstack/react-router'
 import { expect, screen, within } from 'storybook/test'
 import { plays } from '../test/fixtures.ts'
+import { handlers } from '../test/handlers.ts'
 import { HistoryList } from './history-list.tsx'
 
 // A row's chips are in the page twice, the chips and a phone's line of text, one of them hidden.
@@ -10,6 +11,10 @@ const visible = (elements: HTMLElement[]) => elements.filter((element) => elemen
 const meta = preview.meta({
   component: HistoryList,
   args: { plays },
+  // Rows' menus read the user's playlists.
+  beforeEach({ msw }) {
+    msw.use(...handlers.playlists)
+  },
   // Rows link to track pages, so render inside a throwaway router.
   decorators: [
     (Story) => {

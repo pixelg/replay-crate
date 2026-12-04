@@ -27,6 +27,7 @@ const meta = preview.meta({
       http.post('/api/v1/player/queue', record('queue')),
       ...handlers.player,
       ...handlers.playlists,
+      ...handlers.tracks,
     )
   },
   // "Go to track" is a link, so render inside a throwaway router; toasts need their host.
