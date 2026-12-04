@@ -421,7 +421,8 @@ export const PaletteSearchesPodcasts = meta.story({
     const input = await screen.findByRole('combobox', { name: 'Search your library' })
     await expect(input).toHaveAttribute('placeholder', 'Search shows and episodes…')
     await userEvent.type(input, 'sample')
-    await expect(await screen.findByText(/^Episodes · 2/)).toBeVisible()
+    // The groups re-render as results arrive, so look the heading up again until it holds still.
+    await waitFor(() => expect(screen.getByText(/^Episodes · 2/)).toBeVisible())
     await expect(screen.getAllByText('The History of the Breakbeat')[0]).toBeVisible()
     // Spotify's episodes new to you, after the library's.
     await expect(await screen.findByText('Who Sampled Whom')).toBeVisible()

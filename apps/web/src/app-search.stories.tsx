@@ -39,7 +39,7 @@ export const SearchFromPhone = meta.story({
     await userEvent.click(within(await canvas.findByRole('banner')).getByRole('button', { name: 'Search' }))
     const dialog = within(await screen.findByRole('dialog', { name: 'Search' }))
     await userEvent.type(dialog.getByRole('combobox'), 'pete')
-    await expect(await dialog.findByText('Top result')).toBeVisible()
+    await waitFor(() => expect(dialog.getByText('Top result')).toBeVisible())
   },
 })
 
