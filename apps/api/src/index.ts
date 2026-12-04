@@ -59,13 +59,19 @@ console.log(`Genres: ${deps.lastfm ? 'Last.fm, then MusicBrainz' : 'MusicBrainz 
 // Keeps the search index in step with what syncs and imports write.
 if (isElastic(deps.search)) {
   try {
-    const { created, stale } = await deps.search.ensureIndex()
+    const { created, stale, rebuilding } = await deps.search.ensureIndex()
     const { playsCreated } = (await deps.analytics?.ensureIndices()) ?? { playsCreated: false }
     // A brand-new index starts empty: queue the whole library for the indexer.
     if (created || playsCreated) {
       console.log(`Search: new Elasticsearch indices; indexing ${await enqueueEverything(deps)} documents`)
     }
     if (stale) console.warn('Search: the Elasticsearch index layout changed; run `pnpm search:reindex` to rebuild it')
+    if (rebuilding) {
+      console.warn(
+        "Search: a rebuild of the Elasticsearch index is under way or didn't finish; changes go to the new index " +
+          "until it's swapped in. If no `pnpm search:reindex` is running, run it again.",
+      )
+    }
   } catch (error) {
     console.error(`Search: Elasticsearch at ${ENV.ELASTICSEARCH_URL} isn't answering (\`pnpm search:up\`?)`, error)
   }

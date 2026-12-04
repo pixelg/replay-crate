@@ -22,7 +22,15 @@ if (isElastic(search) && !userId) {
   await analytics?.ensureIndices()
   const next = await search.beginRebuild()
   console.log(`Building ${next}; searches use the current index until it's ready…`)
-  const written = await buildEverything({ db, search, analytics }, { log: (message) => console.log(`  ${message}`) })
+  let written: number
+  try {
+    written = await buildEverything({ db, search, analytics }, { log: (message) => console.log(`  ${message}`) })
+  } catch (error) {
+    // Otherwise the live index would stop getting changes (they'd go to the half-built one).
+    await search.abortRebuild(next)
+    console.error(`Rebuild failed; ${next} is gone and the current index is live and kept up to date again.`)
+    throw error
+  }
   await search.finishRebuild(next)
   console.log(`Done in ${took()}: ${written} documents, now live behind ${search.readAlias}.`)
 } else {
