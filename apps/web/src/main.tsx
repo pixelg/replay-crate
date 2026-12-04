@@ -5,7 +5,7 @@ import { createRoot } from 'react-dom/client'
 import { ENV } from 'varlock/env'
 import { AppErrorBoundary } from './components/app-error-boundary.tsx'
 import { urlOnAppOrigin } from './lib/app-origin.ts'
-import { startModeSync } from './lib/mode.ts'
+import { syncModeAcrossTabs } from './lib/mode-routes.ts'
 import { startThemeSync } from './lib/theme.ts'
 import { createAppRouter } from './router.ts'
 import './styles.css'
@@ -19,8 +19,8 @@ function render() {
   startThemeSync()
   const queryClient = new QueryClient()
   const router = createAppRouter({ queryClient })
-  // Another tab switched between music and podcasts: load what this one now shows.
-  startModeSync(() => void router.invalidate())
+  // Another tab switched between music and podcasts: move to the page this one now shows.
+  syncModeAcrossTabs(router)
 
   createRoot(document.getElementById('root')!, {
     // One place to see every error React handles. Swap in an error reporter here later.

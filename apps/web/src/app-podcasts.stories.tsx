@@ -2,6 +2,7 @@ import preview from '#storybook/preview'
 import { HttpResponse } from 'msw'
 import { expect, screen, waitFor, within } from 'storybook/test'
 import { setMode } from './lib/mode.ts'
+import { syncModeAcrossTabs } from './lib/mode-routes.ts'
 import type { createAppRouter } from './router.ts'
 import { episodePlayback, estimatedListen, listensPage } from './test/fixtures.ts'
 import { defaultHandlers, http } from './test/handlers.ts'
@@ -164,6 +165,28 @@ export const TracksSwitchToEpisodes = meta.story({
     await expect(pathname()).toBe('/episodes')
     await userEvent.click(within(await canvas.findByRole('complementary')).getByRole('button', { name: 'Music' }))
     await expect(await canvas.findByRole('heading', { level: 1, name: 'Tracks' })).toBeVisible()
+  },
+})
+
+export const FollowsASwitchInAnotherTab = meta.story({
+  args: { path: '/tracks' },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('heading', { level: 1, name: 'Tracks' })).toBeVisible()
+    const stop = syncModeAcrossTabs(router!)
+    try {
+      const entries = router!.history.length
+      // Another tab picks Podcasts: the browser tells this one through a storage event.
+      localStorage.setItem('rc:mode', 'podcasts')
+      window.dispatchEvent(new StorageEvent('storage', { key: 'rc:mode', newValue: 'podcasts', storageArea: localStorage }))
+      // This tab moves to the counterpart page in place, rather than showing Tracks under the Podcasts nav.
+      await expect(await canvas.findByRole('heading', { level: 1, name: 'Episodes' })).toBeVisible()
+      await expect(pathname()).toBe('/episodes')
+      await expect(router!.history.length).toBe(entries)
+      const sidebar = within(canvas.getByRole('complementary'))
+      await expect(sidebar.getByRole('button', { name: 'Podcasts' })).toHaveAttribute('aria-pressed', 'true')
+    } finally {
+      stop()
+    }
   },
 })
 
