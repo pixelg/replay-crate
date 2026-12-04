@@ -1,14 +1,14 @@
 import { buildAuthorizeUrl, createCodeChallenge, createCodeVerifier, createState } from '@replay-crate/spotify'
 import { ENV } from 'varlock/env'
 
-const STORAGE_KEY = 'replay-crate:pending-login'
+export const PENDING_LOGIN_KEY = 'replay-crate:pending-login'
 
 type PendingLogin = { verifier: string; state: string }
 
 /** Starts the PKCE flow: remember the verifier + state for this tab, then go to Spotify. */
 export async function startSpotifyLogin(): Promise<void> {
   const pending: PendingLogin = { verifier: createCodeVerifier(), state: createState() }
-  sessionStorage.setItem(STORAGE_KEY, JSON.stringify(pending))
+  sessionStorage.setItem(PENDING_LOGIN_KEY, JSON.stringify(pending))
 
   window.location.assign(
     buildAuthorizeUrl({
@@ -20,10 +20,12 @@ export async function startSpotifyLogin(): Promise<void> {
   )
 }
 
-/** Reads and forgets the pending login, so a callback URL can only be used once. */
-export function takePendingLogin(): PendingLogin | null {
-  const raw = sessionStorage.getItem(STORAGE_KEY)
-  sessionStorage.removeItem(STORAGE_KEY)
+/**
+ * Reads the pending login. It stays until `forgetPendingLogin()`, so a code exchange that
+ * never reached the API (offline, server down) can be retried.
+ */
+export function readPendingLogin(): PendingLogin | null {
+  const raw = sessionStorage.getItem(PENDING_LOGIN_KEY)
   if (!raw) return null
   try {
     const value = JSON.parse(raw) as Partial<PendingLogin>
@@ -33,4 +35,9 @@ export function takePendingLogin(): PendingLogin | null {
   } catch {
     return null
   }
+}
+
+/** Forgets the pending login once the API has answered the exchange, so a callback URL can only be used once. */
+export function forgetPendingLogin(): void {
+  sessionStorage.removeItem(PENDING_LOGIN_KEY)
 }
