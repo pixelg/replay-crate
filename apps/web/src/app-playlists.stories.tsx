@@ -213,6 +213,46 @@ export const PlaylistRemovesTrack = meta.story({
   },
 })
 
+/** Late Night Crate with "Sunday Morning Static" (t2) a second time at the end. */
+const withDuplicate = {
+  ...playlistDetail,
+  playlist: { ...playlistDetail.playlist, itemCount: 5 },
+  items: [...playlistDetail.items, { ...playlistDetail.items[1]!, position: 4 }],
+}
+
+export const PlaylistRemovesEveryCopyOfADuplicate = meta.story({
+  args: { path: '/playlists/p1' },
+  beforeEach({ msw }) {
+    requests.mockClear()
+    let removed = false
+    msw.use(
+      http.get('/api/v1/playlists/{id}', () =>
+        HttpResponse.json(
+          removed ? { ...withDuplicate, items: withDuplicate.items.filter((item) => item.track.id !== 't2') } : withDuplicate,
+        ),
+      ),
+      http.delete('/api/v1/playlists/{id}/items', async ({ request, params }) => {
+        requests(params.id, await request.json())
+        removed = true
+        return HttpResponse.json({ ok: true })
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    const tracks = within(await canvas.findByRole('region', { name: 'Tracks' }))
+    await expect(await tracks.findAllByText('Sunday Morning Static')).toHaveLength(2)
+    // Spotify removes by track, not by place: the menu and the confirmation both say every copy goes.
+    await userEvent.click(tracks.getAllByRole('button', { name: 'Actions for Sunday Morning Static' })[1]!)
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove all 2 copies…' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remove all 2 copies?' })
+    await expect(dialog).toHaveTextContent('holds “Sunday Morning Static” 2 times')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Remove all 2' }))
+
+    await waitFor(() => expect(requests).toHaveBeenCalledWith('p1', { trackIds: ['t2'] }))
+    await waitFor(() => expect(tracks.queryByText('Sunday Morning Static')).toBeNull())
+  },
+})
+
 export const PlaylistMovesTrackToTop = meta.story({
   args: { path: '/playlists/p1' },
   beforeEach({ msw }) {
