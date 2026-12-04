@@ -36,6 +36,7 @@ const LEASE_NAMES: Record<string, string> = {
   'jobs:musicbrainz': 'MusicBrainz jobs',
   sync: 'sync',
   'player-watch': 'player watch',
+  'search-check': 'search check',
 }
 
 const number = (n: number) => n.toLocaleString()
@@ -189,6 +190,7 @@ function SearchCard({ search }: { search: BackgroundStatus['search'] }) {
           {plural(search.waiting, 'change')} waiting
           {search.oldestDue && <> · oldest due {formatRelative(new Date(search.oldestDue))}</>}
         </li>
+        <li>{lastCheck(search.lastCheck)}</li>
         {search.parked > 0 && (
           <li className="flex flex-wrap items-center gap-2 text-destructive">
             {plural(search.parked, 'change')} set aside after failing
@@ -201,6 +203,13 @@ function SearchCard({ search }: { search: BackgroundStatus['search'] }) {
       {retry.error && <InlineError error={retry.error} action="Retry" />}
     </Section>
   )
+}
+
+/** "Checked against Postgres 3 hours ago: everything matched", or what it queued. */
+function lastCheck(check: BackgroundStatus['search']['lastCheck']) {
+  if (!check) return 'Not checked against Postgres yet: it checks once a day'
+  const found = [check.missing > 0 && `${plural(check.missing, 'document')} missing`, check.extra > 0 && `${plural(check.extra, 'document')} left over`].filter(Boolean)
+  return `Checked against Postgres ${formatRelative(new Date(check.at))}: ${found.length ? `${found.join(', ')}, queued` : 'everything matched'}`
 }
 
 function PlaylistMoves({ playlists }: { playlists: BackgroundStatus['playlists'] }) {

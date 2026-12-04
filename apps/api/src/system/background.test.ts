@@ -118,7 +118,7 @@ describe('background work', () => {
     const status = await get('/system/status')
     expect(status.playlists).toEqual([{ id: 'p1', name: 'Road', unsent: 1, failed: 1, error: 'Spotify refused' }])
     expect(status.leases).toEqual([{ name: 'sync', mine: false, expiresAt: ctx.deps.now!().toISOString() }])
-    expect(status.search).toEqual({ engine: 'postgres', waiting: 0, oldestDue: null, parked: 0 })
+    expect(status.search).toEqual({ engine: 'postgres', waiting: 0, oldestDue: null, parked: 0, lastCheck: null })
   })
 
   it('brings parked search changes back', async () => {

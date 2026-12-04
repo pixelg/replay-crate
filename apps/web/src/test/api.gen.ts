@@ -1572,6 +1572,18 @@ export interface components {
                 oldestDue: string | null;
                 /** @description Changes set aside after failing too often. */
                 parked: number;
+                /** @description The daily check of the index against Postgres; null before the first. */
+                lastCheck: {
+                    /**
+                     * Format: date-time
+                     * @example 2026-09-21T12:00:00.000Z
+                     */
+                    at: string;
+                    /** @description Documents the index lacked, queued to be built. */
+                    missing: number;
+                    /** @description Documents left in the index, queued to be removed. */
+                    extra: number;
+                } | null;
             };
             playlists: {
                 id: string;

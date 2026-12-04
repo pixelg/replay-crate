@@ -81,5 +81,17 @@ export const searchDocs = pgTable(
   ],
 )
 
+/**
+ * The daily check of the search index against Postgres (`search/reconcile.ts`): one row per check
+ * that finished, with what it found missing from the index and left over in it (both queued in
+ * the outbox). The latest says when the next is due.
+ */
+export const searchChecks = pgTable('search_checks', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  checkedAt: timestamp('checked_at', { withTimezone: true }).notNull().defaultNow(),
+  missing: integer('missing').notNull(),
+  extra: integer('extra').notNull(),
+})
+
 export type SearchOutboxRow = typeof searchOutbox.$inferSelect
 export type SearchDocRow = typeof searchDocs.$inferSelect

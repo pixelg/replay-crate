@@ -96,4 +96,6 @@ export interface SearchIndex {
   upsert(docs: SearchDoc[]): Promise<void>
   remove(keys: DocKey[]): Promise<void>
   search(userId: string, query: SearchQuery, options: SearchOptions): Promise<SearchResult>
+  /** Every id the index holds for one user's documents of a type: what the daily check compares with Postgres. */
+  listIds(userId: string, type: EntityType): Promise<string[]>
 }

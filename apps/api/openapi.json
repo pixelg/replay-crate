@@ -215,13 +215,41 @@
               "parked": {
                 "type": "integer",
                 "description": "Changes set aside after failing too often."
+              },
+              "lastCheck": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "example": "2026-09-21T12:00:00.000Z"
+                  },
+                  "missing": {
+                    "type": "integer",
+                    "description": "Documents the index lacked, queued to be built."
+                  },
+                  "extra": {
+                    "type": "integer",
+                    "description": "Documents left in the index, queued to be removed."
+                  }
+                },
+                "required": [
+                  "at",
+                  "missing",
+                  "extra"
+                ],
+                "description": "The daily check of the index against Postgres; null before the first."
               }
             },
             "required": [
               "engine",
               "waiting",
               "oldestDue",
-              "parked"
+              "parked",
+              "lastCheck"
             ]
           },
           "playlists": {

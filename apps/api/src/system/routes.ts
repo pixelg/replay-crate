@@ -80,6 +80,14 @@ const status = createRoute({
             waiting: z.number().int().openapi({ description: 'Changes in the outbox, parked ones apart.' }),
             oldestDue: IsoDateTime.nullable(),
             parked: z.number().int().openapi({ description: 'Changes set aside after failing too often.' }),
+            lastCheck: z
+              .object({
+                at: IsoDateTime,
+                missing: z.number().int().openapi({ description: 'Documents the index lacked, queued to be built.' }),
+                extra: z.number().int().openapi({ description: 'Documents left in the index, queued to be removed.' }),
+              })
+              .nullable()
+              .openapi({ description: "The daily check of the index against Postgres; null before the first." }),
           }),
           playlists: z.array(
             z.object({

@@ -1167,7 +1167,7 @@ export const backgroundStatus: BackgroundStatus = {
       callsPerDay: 40_000,
     },
   ],
-  search: { engine: 'postgres', waiting: 0, oldestDue: null, parked: 0 },
+  search: { engine: 'postgres', waiting: 0, oldestDue: null, parked: 0, lastCheck: { at: hoursAgo(9), missing: 0, extra: 0 } },
   playlists: [],
   leases: [
     { name: 'jobs', mine: true, expiresAt: new Date(Date.now() + 60_000).toISOString() },

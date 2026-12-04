@@ -13,6 +13,7 @@ import { startSyncScheduler } from './sync/scheduler.ts'
 import { startPlayerWatch } from './podcasts/watch.ts'
 import { enqueueEverything, startSearchIndexer } from './search/indexer.ts'
 import { createAnalytics, createSearchIndex, isElastic } from './search/engine.ts'
+import { startSearchReconcile } from './search/reconcile.ts'
 
 // Node tries a host's addresses in turn, giving each 250 ms to connect. With no IPv6 route, one
 // slow IPv4 connect then fails the whole request (`fetch failed`, ETIMEDOUT), so give it longer.
@@ -85,3 +86,5 @@ if (isElastic(deps.search)) {
 }
 console.log(`Search: ${deps.search.engine}`)
 shutdownSteps.push(startSearchIndexer(deps))
+// Once a day, anything the index and Postgres disagree on is queued again.
+shutdownSteps.push(startSearchReconcile(deps))

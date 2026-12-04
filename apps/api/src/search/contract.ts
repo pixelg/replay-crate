@@ -321,5 +321,12 @@ export function describeSearchIndexContract(
       await context.refresh?.()
       expect(await ids('criminal')).toEqual([])
     })
+
+    it("lists the ids of one user's documents of a type", async () => {
+      // Less the one the case before removed.
+      const tracks = library.filter((d) => d.userId === 'u1' && d.type === 'track' && d.id !== 'smooth').map((d) => d.id)
+      expect((await index.listIds('u1', 'track')).sort()).toEqual(tracks.sort())
+      expect(await index.listIds('nobody', 'track')).toEqual([])
+    })
   })
 }

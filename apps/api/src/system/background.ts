@@ -9,6 +9,7 @@ import { PROCESS_ID } from '../jobs/lease.ts'
 import { laneStats, LANES, listFailedJobs, type FailedJob } from '../jobs/queue.ts'
 import { parseEditJobRef } from '../playlists/edits.ts'
 import { outboxStatus } from '../search/indexer.ts'
+import { lastSearchCheck } from '../search/reconcile.ts'
 
 const { artists, episodes, jobs, playlistEdits, playlists, shows, trackArtists, tracks, workerLeases } = schema
 
@@ -164,10 +165,16 @@ export async function backgroundStatus(deps: AppDeps, userId: string) {
     .orderBy(asc(playlists.name))
 
   const leases = await db.select().from(workerLeases).orderBy(asc(workerLeases.name))
+  const check = await lastSearchCheck(db)
 
   return {
     lanes,
-    search: { engine: deps.search.engine, ...outbox, oldestDue: outbox.oldestDue?.toISOString() ?? null },
+    search: {
+      engine: deps.search.engine,
+      ...outbox,
+      oldestDue: outbox.oldestDue?.toISOString() ?? null,
+      lastCheck: check && { at: check.checkedAt.toISOString(), missing: check.missing, extra: check.extra },
+    },
     playlists: moves.map((row) => ({ ...row, error: row.error ?? null })),
     leases: leases.map((lease) => ({ name: lease.name, mine: lease.holder === PROCESS_ID, expiresAt: lease.expiresAt.toISOString() })),
   }

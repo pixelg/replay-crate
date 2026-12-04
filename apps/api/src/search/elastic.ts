@@ -242,8 +242,31 @@ export function createElasticSearchIndex({
     },
 
     search: (userId, query, options) => searchElastic(client, readAlias, userId, query, options),
+
+    async listIds(userId, type) {
+      const ids: string[] = []
+      let after: estypes.SortResults | undefined
+      for (;;) {
+        const response = await client.search<{ id: string }>({
+          index: readAlias,
+          size: LIST_PAGE,
+          _source: ['id'],
+          track_total_hits: false,
+          query: { bool: { filter: [{ term: { userId } }, { term: { type } }] } },
+          sort: [{ id: 'asc' }],
+          search_after: after,
+        })
+        const hits = response.hits.hits
+        for (const hit of hits) if (hit._source) ids.push(hit._source.id)
+        if (hits.length < LIST_PAGE) return ids
+        after = hits.at(-1)!.sort
+      }
+    },
   }
 }
+
+/** Ids per page when listing a library's documents. */
+const LIST_PAGE = 5_000
 
 /** A filter as an Elasticsearch query (the caller puts it under must_not when negated). */
 function filterQuery(filter: SearchFilter, timeZone: string): estypes.QueryDslQueryContainer {

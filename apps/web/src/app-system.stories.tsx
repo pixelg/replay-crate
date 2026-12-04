@@ -31,7 +31,9 @@ export const Healthy = meta.story({
     await expect(spotify.getByText('3 waiting · 0 due now')).toBeVisible()
     await expect((await section(canvas, 'Failed jobs')).getByText('No failed jobs.')).toBeVisible()
     await expect((await section(canvas, 'Playlist moves')).getByText('Every move is on Spotify.')).toBeVisible()
-    await expect((await section(canvas, 'Search index')).getByText('0 changes waiting')).toBeVisible()
+    const search = await section(canvas, 'Search index')
+    await expect(search.getByText('0 changes waiting')).toBeVisible()
+    await expect(search.getByText('Checked against Postgres 9 hours ago: everything matched')).toBeVisible()
   },
 })
 
@@ -93,7 +95,13 @@ export const SearchAndPlaylistTrouble = meta.story({
       http.get('/api/v1/system/status', ({ response }) =>
         response(200).json({
           ...backgroundStatus,
-          search: { engine: 'elasticsearch', waiting: 12, oldestDue: new Date(Date.now() - 10 * 60_000).toISOString(), parked: 2 },
+          search: {
+            engine: 'elasticsearch',
+            waiting: 12,
+            oldestDue: new Date(Date.now() - 10 * 60_000).toISOString(),
+            parked: 2,
+            lastCheck: { at: new Date(Date.now() - 3 * 3_600_000).toISOString(), missing: 14, extra: 1 },
+          },
           playlists: [
             { id: 'road', name: 'Road Trip', unsent: 2, failed: 0, error: null },
             { id: 'gym', name: 'Gym', unsent: 0, failed: 1, error: 'Spotify refused the move' },
@@ -110,6 +118,7 @@ export const SearchAndPlaylistTrouble = meta.story({
     const search = await section(canvas, 'Search index')
     await expect(await search.findByText('Elasticsearch')).toBeVisible()
     await expect(search.getByText(/^12 changes waiting · oldest due/)).toBeVisible()
+    await expect(search.getByText('Checked against Postgres 3 hours ago: 14 documents missing, 1 document left over, queued')).toBeVisible()
     await userEvent.click(search.getByRole('button', { name: 'Retry' }))
     await waitFor(() => expect(requests).toHaveBeenCalledWith('search-retry'))
 

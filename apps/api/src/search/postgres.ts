@@ -1,6 +1,6 @@
 import { addDays, ENTITY_TYPES, foldText, highlightRanges, type EntityType, type SearchFilter, type SearchQuery } from '@replay-crate/core'
 import { schema, type Db } from '@replay-crate/db'
-import { sql, type SQL } from 'drizzle-orm'
+import { and, eq, sql, type SQL } from 'drizzle-orm'
 import type { DocKey, FacetBucket, SearchDoc, SearchFacets, SearchHit, SearchIndex, SearchOptions, SearchResult } from './types.ts'
 
 const { searchDocs } = schema
@@ -71,6 +71,14 @@ function filterCondition(filter: SearchFilter, timeZone: string): SQL {
 export function createPostgresSearchIndex(db: Db): SearchIndex {
   return {
     engine: 'postgres',
+
+    async listIds(userId, type) {
+      const found = await db
+        .select({ id: searchDocs.id })
+        .from(searchDocs)
+        .where(and(eq(searchDocs.userId, userId), eq(searchDocs.type, type)))
+      return found.map((row) => row.id)
+    },
 
     async upsert(docs) {
       if (!docs.length) return

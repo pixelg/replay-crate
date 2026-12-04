@@ -253,6 +253,13 @@
       "when": 1796419743023,
       "tag": "0035_pause_reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796426507829,
+      "tag": "0036_search_checks",
+      "breakpoints": true
     }
   ]
 }
