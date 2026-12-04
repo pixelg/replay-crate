@@ -153,6 +153,26 @@ describe('job queue', () => {
     expect(await runJobs(ctx.deps, { ...noPause, budget })).toMatchObject({ done: 2, remaining: 0 })
   })
 
+  it("hands a shared job to the next user who asks when its owner has to reconnect", async () => {
+    ctx.library.remember([track('abc', { name: 'Imported Song', album: ['alb', 'Some Album'], artists: [['ar', 'Artist']] })])
+    await enqueue(ctx.db, [trackJob('abc')], ctx.deps.now!())
+    await ctx.db.update(schema.users).set({ needsReauth: true })
+    expect(await runJobs(ctx.deps, noPause)).toMatchObject({ retrying: 1 })
+
+    // Another user's import needs the same track.
+    const [owner] = await ctx.db.select().from(schema.users)
+    await ctx.db.insert(schema.users).values({ ...owner!, id: 'friend', needsReauth: false })
+    await enqueue(ctx.db, [{ kind: 'track', ref: 'abc', userId: 'friend' }], ctx.deps.now!())
+    expect(await queued()).toMatchObject([{ ref: 'abc', userId: 'friend', runAfter: ctx.deps.now!() }])
+    expect(await runJobs(ctx.deps, noPause)).toMatchObject({ done: 1, remaining: 0 })
+
+    // A connected owner keeps its job.
+    await ctx.db.update(schema.users).set({ needsReauth: false })
+    await enqueue(ctx.db, [trackJob('def')], ctx.deps.now!())
+    await enqueue(ctx.db, [{ kind: 'track', ref: 'def', userId: 'friend' }], ctx.deps.now!())
+    expect(await queued()).toMatchObject([{ ref: 'def', userId: 'pixelg' }])
+  })
+
   it('retries other failures with growing backoff', async () => {
     ctx.spotify.getTrack.mockRejectedValue(new Error('network down'))
     await enqueue(ctx.db, [trackJob('flaky')], ctx.deps.now!())
