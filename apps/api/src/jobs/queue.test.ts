@@ -1,6 +1,6 @@
 import { schema } from '@replay-crate/db'
 import { SpotifyApiError, SpotifyAuthError } from '@replay-crate/spotify'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestContext, episode, track } from '../testing.ts'
 import { pausedUntil } from './budget.ts'
 import { enqueue, jobStatus, runJobs } from './queue.ts'
@@ -98,10 +98,15 @@ describe('job queue', () => {
     ctx.library.remember(['a', 'b', 'c'].map((ref) => track(ref)))
     await enqueue(ctx.db, ['a', 'b', 'c'].map(trackJob), ctx.deps.now!())
     const waits: number[] = []
-    await runJobs(ctx.deps, { intervalMs: 300, sleep: async (ms) => void waits.push(ms) })
-    // No wait before the first call; before each of the others, what's left of 300ms.
-    expect(waits).toHaveLength(2)
-    for (const ms of waits) expect(ms).toBeGreaterThan(200)
+    // The runner paces by the real clock; held still, no time passes between calls however busy the machine is.
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+    try {
+      await runJobs(ctx.deps, { intervalMs: 300, sleep: async (ms) => void waits.push(ms) })
+    } finally {
+      clock.mockRestore()
+    }
+    // No wait before the first call; the whole 300ms before each of the others.
+    expect(waits).toEqual([300, 300])
   })
 
   it('hands back jobs it reserved but ran out of time for', async () => {
