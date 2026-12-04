@@ -47,7 +47,7 @@ export const albumArtists = pgTable(
       .references(() => artists.id, { onDelete: 'cascade' }),
     position: integer('position').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.albumId, t.position] })],
+  (t) => [primaryKey({ columns: [t.albumId, t.position] }), index('album_artists_artist_idx').on(t.artistId)],
 )
 
 export const tracks = pgTable(
@@ -69,7 +69,11 @@ export const tracks = pgTable(
     recordingOf: text('recording_of').references((): AnyPgColumn => tracks.id),
     ...timestamps,
   },
-  (t) => [index('tracks_isrc_idx').on(t.isrc), index('tracks_recording_of_idx').on(t.recordingOf)],
+  (t) => [
+    index('tracks_isrc_idx').on(t.isrc),
+    index('tracks_recording_of_idx').on(t.recordingOf),
+    index('tracks_album_idx').on(t.albumId),
+  ],
 )
 
 export const trackArtists = pgTable(
@@ -84,7 +88,7 @@ export const trackArtists = pgTable(
     /** 0 is the primary artist. */
     position: integer('position').notNull(),
   },
-  (t) => [primaryKey({ columns: [t.trackId, t.position] })],
+  (t) => [primaryKey({ columns: [t.trackId, t.position] }), index('track_artists_artist_idx').on(t.artistId)],
 )
 
 export type Artist = typeof artists.$inferSelect

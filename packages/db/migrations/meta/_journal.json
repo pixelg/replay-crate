@@ -225,6 +225,13 @@
       "when": 1796414611373,
       "tag": "0031_playlist_move_lock_and_recording_search",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796416939744,
+      "tag": "0032_artist_album_indexes",
+      "breakpoints": true
     }
   ]
 }
