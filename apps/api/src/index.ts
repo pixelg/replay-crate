@@ -1,3 +1,4 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net'
 import { serve } from '@hono/node-server'
 import { createDb } from '@replay-crate/db'
 import { ENV } from 'varlock/env'
@@ -11,6 +12,10 @@ import { startSyncScheduler } from './sync/scheduler.ts'
 import { startPlayerWatch } from './podcasts/watch.ts'
 import { enqueueEverything, startSearchIndexer } from './search/indexer.ts'
 import { createAnalytics, createSearchIndex, isElastic } from './search/engine.ts'
+
+// Node tries a host's addresses in turn, giving each 250 ms to connect. With no IPv6 route, one
+// slow IPv4 connect then fails the whole request (`fetch failed`, ETIMEDOUT), so give it longer.
+setDefaultAutoSelectFamilyAttemptTimeout(2_000)
 
 const db = createDb(ENV.DATABASE_URL)
 const deps = {

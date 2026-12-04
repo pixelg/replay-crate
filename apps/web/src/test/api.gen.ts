@@ -1285,7 +1285,7 @@ export interface paths {
         get?: never;
         /**
          * Move playback to a device
-         * @description Spotify only reaches devices it lists now: one played on before (`isAvailable: false`) fails with not_found until it has Spotify open.
+         * @description A device that may still be waking is tried a few times. Spotify only reaches devices it lists now: one played on before (`isAvailable: false`) fails with not_found until it has Spotify open.
          */
         put: operations["transferPlayback"];
         post?: never;
