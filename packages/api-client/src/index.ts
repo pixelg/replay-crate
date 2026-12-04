@@ -442,14 +442,16 @@ export type SpotifyTopItem = SpotifyTop['items'][number]
 
 /** What stats cover: a rolling window ending now, or a calendar year (`2019`) or month (`2019-03`). */
 export type StatsScope = { range: StatsRange } | { period: string }
+/** What to compare a span with: the span before it, or the same days a year earlier. */
+export type StatsCompare = 'previous' | 'year'
 
 /** Totals + the "listening over time" series, bucketed in the viewer's time zone. */
-export const statsOverviewQueryOptions = (api: ApiClient, scope: StatsScope, tz: string) =>
+export const statsOverviewQueryOptions = (api: ApiClient, scope: StatsScope, tz: string, compare?: StatsCompare) =>
   queryOptions({
-    queryKey: ['stats', 'overview', scope, tz],
+    queryKey: ['stats', 'overview', scope, tz, compare ?? null],
     queryFn: async (): Promise<StatsOverview> => {
       const endpoint = 'GET /api/v1/stats/overview'
-      return expectOk(await send(endpoint, () => api.stats.overview.$get({ query: { ...scope, tz } })), endpoint)
+      return expectOk(await send(endpoint, () => api.stats.overview.$get({ query: { ...scope, tz, ...(compare && { compare }) } })), endpoint)
     },
   })
 
@@ -467,7 +469,7 @@ export const statsGenresQueryOptions = (api: ApiClient, scope: StatsScope, tz: s
 
 export const statsTopQueryOptions = (
   api: ApiClient,
-  query: StatsScope & { type: StatsTop['type']; metric: StatsTop['metric']; tz: string },
+  query: StatsScope & { type: StatsTop['type']; metric: StatsTop['metric']; tz: string; compare?: StatsCompare },
 ) =>
   queryOptions({
     queryKey: ['stats', 'top', query],

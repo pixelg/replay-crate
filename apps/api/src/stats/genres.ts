@@ -1,6 +1,6 @@
 import { schema, type Db } from '@replay-crate/db'
 import { and, asc, count, countDistinct, desc, eq, gte, inArray, lt, sql, sum } from 'drizzle-orm'
-import type { Span } from './ranges.ts'
+import { echoOf, type Span } from './ranges.ts'
 import { bucketDates, spanDays } from './span.ts'
 
 const { artistGenres, genres, plays, trackArtists, tracks } = schema
@@ -22,7 +22,7 @@ type Listening = { plays: number; minutes: number }
  * plays add up to more than the span's.
  */
 export async function genreStats(db: Db, userId: string, { span, tz, now }: { span: Span; tz: string; now: Date }) {
-  const echo = 'period' in span ? { period: span.period } : { range: span.range }
+  const echo = echoOf(span)
   const days = await spanDays(db, userId, { span, tz, now })
   const { startDay, endDay, bucket } = days
   if (startDay === null) {

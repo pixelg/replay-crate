@@ -1,4 +1,5 @@
-import type { StatsRange, TimelineMonth } from '@replay-crate/api-client'
+import type { StatsCompare, StatsRange, TimelineMonth } from '@replay-crate/api-client'
+import { compareOptions, isStatsCompare } from '@/lib/compare'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { byYear, formatMonth, monthsOfYear } from '@/lib/months'
@@ -7,6 +8,7 @@ import { isStatsRange, statsRanges } from '@/lib/stats-ranges'
 /**
  * What the stats page covers: a rolling window ending now (buttons, or a select on phones), or a
  * calendar year, optionally narrowed to one of its months. Only years with plays are offered.
+ * Then what to compare it with, except for all time.
  */
 export function StatsScope({
   range,
@@ -14,6 +16,8 @@ export function StatsScope({
   months,
   onRangeChange,
   onPeriodChange,
+  compare,
+  onCompareChange,
 }: {
   range: StatsRange
   /** A year (`2019`) or month (`2019-03`); when set, `range` isn't in use. */
@@ -22,7 +26,10 @@ export function StatsScope({
   months: TimelineMonth[]
   onRangeChange: (range: StatsRange) => void
   onPeriodChange: (period: string) => void
+  compare?: StatsCompare
+  onCompareChange: (compare: StatsCompare | undefined) => void
 }) {
+  const comparable = period !== undefined || range !== 'all'
   const years = byYear(months).map((year) => year.year)
   const year = period?.slice(0, 4)
   // A year from a hand-edited URL still shows, even without plays.
@@ -103,6 +110,28 @@ export function StatsScope({
             ))}
           </SelectContent>
         </Select>
+      )}
+      {comparable && (
+        // Its own line on phones; beside the rest when there's room.
+        <div className="flex w-full items-center gap-2 sm:ms-auto sm:w-auto">
+          <span className="text-sm text-muted-foreground">Compare</span>
+          <Select
+            items={compareOptions}
+            value={compare ?? 'off'}
+            onValueChange={(value) => onCompareChange(isStatsCompare(value) ? value : undefined)}
+          >
+            <SelectTrigger className="w-48" size="sm" aria-label="Compare with">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent className="rounded-xl">
+              {compareOptions.map((option) => (
+                <SelectItem key={option.value} value={option.value} className="rounded-lg">
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       )}
     </div>
   )

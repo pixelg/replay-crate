@@ -111,6 +111,47 @@ describe('podcast stats', () => {
     ])
   })
 
+  it("spreads an estimated listen's time over its window's days, counting it as a listen on its last", async () => {
+    // 72 minutes heard some time in three days: a minute an hour.
+    await ctx.db.insert(schema.episodeListens).values({
+      userId: 'pixelg',
+      episodeId: 'a2',
+      startedAt: new Date('2026-09-18T12:00:00Z'),
+      endedAt: new Date('2026-09-21T12:00:00Z'),
+      lastSeenAt: new Date('2026-09-21T12:00:00Z'),
+      listenedMs: 72 * MIN,
+      source: 'estimate',
+    })
+    const calendar = await get('/stats/podcasts/calendar?year=2026&tz=UTC')
+    expect(calendar.days).toEqual([
+      { date: '2026-09-18', listens: 0, minutes: 12 },
+      { date: '2026-09-19', listens: 1, minutes: 74 },
+      { date: '2026-09-20', listens: 1, minutes: 54 },
+      { date: '2026-09-21', listens: 3, minutes: 27 },
+    ])
+    const overview = await get('/stats/podcasts/overview?range=7d&tz=UTC')
+    expect(overview.totals).toMatchObject({ listens: 5, minutes: 95 + 72 })
+    expect(overview.series.find((point: { date: string }) => point.date === '2026-09-18')).toMatchObject({ listens: 0, minutes: 12 })
+    const top = await get('/stats/podcasts/top?type=episodes&range=7d&tz=UTC')
+    expect(top.items.find((item: { id: string }) => item.id === 'a2')).toMatchObject({ listens: 2, minutes: 5 + 72 })
+    expect((await get('/stats/podcasts/overview?period=2026-09&tz=UTC')).totals).toMatchObject({ minutes: 95 + 72 })
+  })
+
+  it('compares with another span: totals, its listens of these top shows, and earlier ranks', async () => {
+    const body = await get('/stats/podcasts/overview?period=2025-03&tz=UTC&compare=year')
+    expect(body.compared).toMatchObject({ from: '2024-03-01', until: '2024-03-31', totals: { listens: 0 } })
+    expect(body.compared.series).toHaveLength(31)
+    const now = await get('/stats/podcasts/overview?range=30d&tz=UTC&compare=previous')
+    expect(now.compared).toMatchObject({ from: '2026-07-24', until: '2026-08-22', totals: { listens: 0, minutes: 0 } })
+    const top = await get('/stats/podcasts/top?type=shows&range=all&compare=previous')
+    expect(top.items.every((item: { previousRank: unknown }) => item.previousRank === undefined)).toBe(true)
+    const ranked = await get('/stats/podcasts/top?type=shows&period=2026-09&tz=UTC&compare=previous')
+    expect(ranked.items.map((item: { id: string; previousRank: number | null }) => [item.id, item.previousRank])).toEqual([
+      ['b', null],
+      ['a', null],
+    ])
+  })
+
   it('counts listens per month for the period picker', async () => {
     expect(await get('/history/listens/timeline?tz=UTC')).toEqual({
       months: [

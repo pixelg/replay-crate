@@ -1,6 +1,6 @@
 import { schema, type Db } from '@replay-crate/db'
 import { and, count, countDistinct, eq, gte, inArray, isNull, lt, min, sql, sum } from 'drizzle-orm'
-import type { Span } from './ranges.ts'
+import { echoOf, type Span } from './ranges.ts'
 import { bucketDates, spanDays, type Bucket } from './span.ts'
 
 const { artists, plays, syncGaps, trackArtists, tracks } = schema
@@ -33,7 +33,7 @@ export type OverviewArtist = { id: string; name: string } & Listening
  * plays, not time: a long track doesn't outrank a short one; time is there to chart, not to rank.
  */
 export async function overview(db: Db, userId: string, { span, tz, now }: { span: Span; tz: string; now: Date }) {
-  const echo = 'period' in span ? { period: span.period } : { range: span.range }
+  const echo = echoOf(span)
   const days = await spanDays(db, userId, { span, tz, now })
   const { startDay, endDay, bucket } = days
   if (startDay === null) {

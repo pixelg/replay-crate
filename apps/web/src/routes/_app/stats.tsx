@@ -7,6 +7,7 @@ import {
   statsOverviewQueryOptions,
   statsTopQueryOptions,
   timelineQueryOptions,
+  type StatsCompare,
   type StatsRange,
   type StatsScope as Scope,
 } from '@replay-crate/api-client'
@@ -23,11 +24,12 @@ import { PodcastTopChart, TopChart, type PodcastTopMetric, type PodcastTopType, 
 import { PodcastTotals, Totals } from '@/components/stats/totals'
 import { Card } from '@/components/ui/card'
 import { api } from '@/lib/api'
+import { comparedLabel, isStatsCompare } from '@/lib/compare'
 import { getMode, useMode } from '@/lib/mode'
 import { formatPeriod, timeZone } from '@/lib/months'
 import { isStatsRange, statsRanges } from '@/lib/stats-ranges'
 
-type StatsSearch = { range: StatsRange; year?: number; month?: number }
+type StatsSearch = { range: StatsRange; year?: number; month?: number; compare?: StatsCompare }
 
 export const Route = createFileRoute('/_app/stats')({
   // The range, or a year (and month) instead, lives in the URL: shareable, and the back button
@@ -40,18 +42,23 @@ export const Route = createFileRoute('/_app/stats')({
       range: isStatsRange(search.range) ? search.range : '30d',
       ...(hasYear && { year }),
       ...(hasYear && Number.isInteger(month) && month >= 1 && month <= 12 && { month }),
+      ...(isStatsCompare(search.compare) && { compare: search.compare }),
     }
   },
-  loaderDeps: ({ search }) => ({ mode: getMode(), scope: scopeOf(search) }),
-  loader: ({ context, deps: { mode, scope } }) =>
+  loaderDeps: ({ search }) => ({ mode: getMode(), scope: scopeOf(search), compare: compareOf(search) }),
+  loader: ({ context, deps: { mode, scope, compare } }) =>
     mode === 'podcasts'
       ? Promise.all([
-          context.queryClient.ensureQueryData(podcastStatsOverviewQueryOptions(api, scope, timeZone)),
-          context.queryClient.ensureQueryData(podcastStatsTopQueryOptions(api, { ...scope, type: 'shows', metric: 'minutes', tz: timeZone })),
+          context.queryClient.ensureQueryData(podcastStatsOverviewQueryOptions(api, scope, timeZone, compare)),
+          context.queryClient.ensureQueryData(
+            podcastStatsTopQueryOptions(api, { ...scope, type: 'shows', metric: 'minutes', tz: timeZone, ...(compare && { compare }) }),
+          ),
         ])
       : Promise.all([
-          context.queryClient.ensureQueryData(statsOverviewQueryOptions(api, scope, timeZone)),
-          context.queryClient.ensureQueryData(statsTopQueryOptions(api, { ...scope, type: 'tracks', metric: 'plays', tz: timeZone })),
+          context.queryClient.ensureQueryData(statsOverviewQueryOptions(api, scope, timeZone, compare)),
+          context.queryClient.ensureQueryData(
+            statsTopQueryOptions(api, { ...scope, type: 'tracks', metric: 'plays', tz: timeZone, ...(compare && { compare }) }),
+          ),
         ]),
   component: StatsRoute,
 })
@@ -64,6 +71,10 @@ function StatsRoute() {
 /** The API's `period` for a year (`2019`) or month (`2019-03`). */
 const periodOf = ({ year, month }: StatsSearch) =>
   year === undefined ? undefined : month === undefined ? String(year) : `${year}-${String(month).padStart(2, '0')}`
+/** What to compare with, when the span can be compared: all time can't. */
+const compareOf = (search: StatsSearch): StatsCompare | undefined =>
+  periodOf(search) === undefined && search.range === 'all' ? undefined : search.compare
+
 const scopeOf = (search: StatsSearch): Scope => {
   const period = periodOf(search)
   return period ? { period } : { range: search.range }
@@ -81,9 +92,12 @@ function StatsPage() {
   const [spotifyRange, setSpotifyRange] = useState<SpotifyTimeRange>('short_term')
 
   // Keep showing the previous numbers while a new range loads, instead of flashing.
-  const overview = useQuery({ ...statsOverviewQueryOptions(api, scope, timeZone), placeholderData: keepPreviousData })
+  const compare = compareOf(search)
+  const labelOf = (compared: { from: string; until: string } | null | undefined) =>
+    compared && compare ? comparedLabel(compared, { how: compare, range, period }) : undefined
+  const overview = useQuery({ ...statsOverviewQueryOptions(api, scope, timeZone, compare), placeholderData: keepPreviousData })
   const top = useQuery({
-    ...statsTopQueryOptions(api, { ...scope, type: topType, metric, tz: timeZone }),
+    ...statsTopQueryOptions(api, { ...scope, type: topType, metric, tz: timeZone, ...(compare && { compare }) }),
     placeholderData: keepPreviousData,
   })
   const genres = useQuery({ ...statsGenresQueryOptions(api, scope, timeZone), placeholderData: keepPreviousData })
@@ -96,11 +110,14 @@ function StatsPage() {
 
   const periodLabel = period && formatPeriod(period)
   const rangeLabel = statsRanges.find((option) => option.value === range)!.label
-  const setRange = (next: StatsRange) => void navigate({ search: { range: next }, replace: true })
+  const keep = search.compare && { compare: search.compare }
+  const setRange = (next: StatsRange) => void navigate({ search: { range: next, ...keep }, replace: true })
   const setPeriod = (next: string) => {
     const [year, month] = next.split('-').map(Number) as [number, number | undefined]
-    void navigate({ search: { range, year, ...(month && { month }) }, replace: true })
+    void navigate({ search: { range, year, ...(month && { month }), ...keep }, replace: true })
   }
+  const setCompare = (next: StatsCompare | undefined) =>
+    void navigate({ search: (prev) => ({ ...prev, compare: next }), replace: true })
 
   return (
     <div className="flex flex-col gap-4">
@@ -118,12 +135,21 @@ function StatsPage() {
         months={timeline?.months ?? []}
         onRangeChange={setRange}
         onPeriodChange={setPeriod}
+        compare={compare}
+        onCompareChange={setCompare}
       />
 
       {overview.data ? (
         <>
-          <ListeningOverTime overview={overview.data} emptyText={periodLabel ? `No plays in ${periodLabel}.` : undefined} />
-          <Totals totals={overview.data.totals} />
+          <ListeningOverTime
+            overview={overview.data}
+            comparedLabel={labelOf(overview.data.compared)}
+            emptyText={periodLabel ? `No plays in ${periodLabel}.` : undefined}
+          />
+          <Totals
+            totals={overview.data.totals}
+            compared={overview.data.compared ? { totals: overview.data.compared.totals, label: labelOf(overview.data.compared)! } : undefined}
+          />
         </>
       ) : overview.error ? (
         <InlineError error={overview.error} action="Loading stats" />
@@ -136,6 +162,7 @@ function StatsPage() {
           <TopChart
             top={top.data}
             scope={periodLabel ? `in ${periodLabel}` : rangeLabel.toLowerCase()}
+            comparedLabel={labelOf(overview.data?.compared)}
             emptyText={periodLabel ? `Nothing played in ${periodLabel}.` : undefined}
             onTypeChange={setTopType}
             onMetricChange={setMetric}
@@ -189,9 +216,12 @@ function PodcastStatsPage() {
   const navigate = Route.useNavigate()
   const [topType, setTopType] = useState<PodcastTopType>('shows')
   const [metric, setMetric] = useState<PodcastTopMetric>('minutes')
-  const overview = useQuery({ ...podcastStatsOverviewQueryOptions(api, scope, timeZone), placeholderData: keepPreviousData })
+  const compare = compareOf(search)
+  const labelOf = (compared: { from: string; until: string } | null | undefined) =>
+    compared && compare ? comparedLabel(compared, { how: compare, range, period }) : undefined
+  const overview = useQuery({ ...podcastStatsOverviewQueryOptions(api, scope, timeZone, compare), placeholderData: keepPreviousData })
   const top = useQuery({
-    ...podcastStatsTopQueryOptions(api, { ...scope, type: topType, metric, tz: timeZone }),
+    ...podcastStatsTopQueryOptions(api, { ...scope, type: topType, metric, tz: timeZone, ...(compare && { compare }) }),
     placeholderData: keepPreviousData,
   })
   const { data: timeline } = useQuery(listensTimelineQueryOptions(api, timeZone))
@@ -199,11 +229,14 @@ function PodcastStatsPage() {
 
   const periodLabel = period && formatPeriod(period)
   const rangeLabel = statsRanges.find((option) => option.value === range)!.label
-  const setRange = (next: StatsRange) => void navigate({ search: { range: next }, replace: true })
+  const keep = search.compare && { compare: search.compare }
+  const setRange = (next: StatsRange) => void navigate({ search: { range: next, ...keep }, replace: true })
   const setPeriod = (next: string) => {
     const [year, month] = next.split('-').map(Number) as [number, number | undefined]
-    void navigate({ search: { range, year, ...(month && { month }) }, replace: true })
+    void navigate({ search: { range, year, ...(month && { month }), ...keep }, replace: true })
   }
+  const setCompare = (next: StatsCompare | undefined) =>
+    void navigate({ search: (prev) => ({ ...prev, compare: next }), replace: true })
 
   return (
     <div className="flex flex-col gap-4">
@@ -215,12 +248,27 @@ function PodcastStatsPage() {
             : 'What you actually listen to, from every podcast listen Replay Crate has recorded.'
         }
       />
-      <StatsScope range={range} period={period} months={months} onRangeChange={setRange} onPeriodChange={setPeriod} />
+      <StatsScope
+        range={range}
+        period={period}
+        months={months}
+        onRangeChange={setRange}
+        onPeriodChange={setPeriod}
+        compare={compare}
+        onCompareChange={setCompare}
+      />
 
       {overview.data ? (
         <>
-          <PodcastListeningOverTime overview={overview.data} emptyText={periodLabel ? `No podcast listens in ${periodLabel}.` : undefined} />
-          <PodcastTotals totals={overview.data.totals} />
+          <PodcastListeningOverTime
+            overview={overview.data}
+            comparedLabel={labelOf(overview.data.compared)}
+            emptyText={periodLabel ? `No podcast listens in ${periodLabel}.` : undefined}
+          />
+          <PodcastTotals
+            totals={overview.data.totals}
+            compared={overview.data.compared ? { totals: overview.data.compared.totals, label: labelOf(overview.data.compared)! } : undefined}
+          />
         </>
       ) : overview.error ? (
         <InlineError error={overview.error} action="Loading stats" />
@@ -232,6 +280,7 @@ function PodcastStatsPage() {
         <PodcastTopChart
           top={top.data}
           scope={periodLabel ? `in ${periodLabel}` : rangeLabel.toLowerCase()}
+          comparedLabel={labelOf(overview.data?.compared)}
           emptyText={periodLabel ? `Nothing listened to in ${periodLabel}.` : undefined}
           onTypeChange={setTopType}
           onMetricChange={setMetric}

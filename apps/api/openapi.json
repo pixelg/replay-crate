@@ -2186,6 +2186,14 @@
           "minutes"
         ]
       },
+      "StatsCompare": {
+        "type": "string",
+        "enum": [
+          "previous",
+          "year"
+        ],
+        "description": "Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`."
+      },
       "TopItem": {
         "type": "object",
         "properties": {
@@ -2226,6 +2234,13 @@
                 "description": "For tracks; always null for artists and albums."
               }
             ]
+          },
+          "previousRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "With `compare`: its rank in the compared span's own ranking, or null when it wasn't played then."
           }
         },
         "required": [
@@ -2494,6 +2509,81 @@
                 "others"
               ]
             }
+          },
+          "compared": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "YYYY-MM-DD."
+              },
+              "until": {
+                "type": "string",
+                "description": "YYYY-MM-DD."
+              },
+              "totals": {
+                "type": "object",
+                "properties": {
+                  "listens": {
+                    "type": "integer"
+                  },
+                  "minutes": {
+                    "type": "integer"
+                  },
+                  "episodes": {
+                    "type": "integer"
+                  },
+                  "shows": {
+                    "type": "integer"
+                  },
+                  "finished": {
+                    "type": "integer",
+                    "description": "Episodes listened to in the span that are now played to the end."
+                  }
+                },
+                "required": [
+                  "listens",
+                  "minutes",
+                  "episodes",
+                  "shows",
+                  "finished"
+                ]
+              },
+              "series": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "date": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD."
+                    },
+                    "listens": {
+                      "type": "integer"
+                    },
+                    "minutes": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "date",
+                    "listens",
+                    "minutes"
+                  ]
+                },
+                "description": "Listens and minutes of this span's top `shows` together, per bucket; lines up with `series` by position."
+              }
+            },
+            "required": [
+              "from",
+              "until",
+              "totals",
+              "series"
+            ],
+            "description": "With `compare`: the span it is compared with. Null for `all`."
           }
         },
         "required": [
@@ -2549,6 +2639,13 @@
           },
           "minutes": {
             "type": "integer"
+          },
+          "previousRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "With `compare`: its rank in the compared span's own ranking, or null when it wasn't played then."
           }
         },
         "required": [
@@ -9238,6 +9335,15 @@
             "description": "IANA time zone for day boundaries.",
             "name": "tz",
             "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/StatsCompare"
+            },
+            "required": false,
+            "description": "Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`.",
+            "name": "compare",
+            "in": "query"
           }
         ],
         "responses": {
@@ -9367,6 +9473,80 @@
                     "openGaps": {
                       "type": "integer",
                       "description": "Unfilled history gaps reaching into the span."
+                    },
+                    "compared": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "properties": {
+                        "from": {
+                          "type": "string",
+                          "description": "YYYY-MM-DD."
+                        },
+                        "until": {
+                          "type": "string",
+                          "description": "YYYY-MM-DD."
+                        },
+                        "totals": {
+                          "type": "object",
+                          "properties": {
+                            "plays": {
+                              "type": "integer"
+                            },
+                            "minutes": {
+                              "type": "integer"
+                            },
+                            "tracks": {
+                              "type": "integer"
+                            },
+                            "artists": {
+                              "type": "integer"
+                            },
+                            "newTracks": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "plays",
+                            "minutes",
+                            "tracks",
+                            "artists",
+                            "newTracks"
+                          ]
+                        },
+                        "series": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "date": {
+                                "type": "string",
+                                "description": "YYYY-MM-DD."
+                              },
+                              "plays": {
+                                "type": "integer"
+                              },
+                              "minutes": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "date",
+                              "plays",
+                              "minutes"
+                            ]
+                          },
+                          "description": "Plays and minutes of this span's top `artists` together, per bucket; lines up with `series` by position."
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "until",
+                        "totals",
+                        "series"
+                      ],
+                      "description": "With `compare`: the span it is compared with. Null for `all`."
                     }
                   },
                   "required": [
@@ -9499,6 +9679,15 @@
             "required": false,
             "name": "limit",
             "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/StatsCompare"
+            },
+            "required": false,
+            "description": "Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`.",
+            "name": "compare",
+            "in": "query"
           }
         ],
         "responses": {
@@ -9544,6 +9733,9 @@
                       "minimum": 1,
                       "maximum": 50,
                       "default": 10
+                    },
+                    "compare": {
+                      "$ref": "#/components/schemas/StatsCompare"
                     },
                     "items": {
                       "type": "array",
@@ -9819,7 +10011,7 @@
         ],
         "operationId": "getPodcastStatsOverview",
         "summary": "Podcast totals and listening over time",
-        "description": "The podcast counterpart of `/stats/overview`: time heard (the episodes' own time, so 2× counts the time heard, not the time it took) and listens per bucket, split by the span's top 5 shows by time and everything else. Bucketed by week past 90 days, else by day, in local days of `tz`. A listen counts where it ended.",
+        "description": "The podcast counterpart of `/stats/overview`: time heard (the episodes' own time, so 2× counts the time heard, not the time it took) and listens per bucket, split by the span's top 5 shows by time and everything else. Bucketed by week past 90 days, else by day, in local days of `tz`. A listen counts where it ended; an estimated one (from a resume point) spreads its time evenly over its window's days, and counts as a listen on its last.",
         "security": [
           {
             "session": []
@@ -9857,6 +10049,15 @@
             "required": false,
             "description": "IANA time zone for day boundaries.",
             "name": "tz",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/StatsCompare"
+            },
+            "required": false,
+            "description": "Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`.",
+            "name": "compare",
             "in": "query"
           }
         ],
@@ -9987,6 +10188,15 @@
             "required": false,
             "name": "limit",
             "in": "query"
+          },
+          {
+            "schema": {
+              "$ref": "#/components/schemas/StatsCompare"
+            },
+            "required": false,
+            "description": "Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`.",
+            "name": "compare",
+            "in": "query"
           }
         ],
         "responses": {
@@ -10030,6 +10240,9 @@
                       "minimum": 1,
                       "maximum": 50,
                       "default": 10
+                    },
+                    "compare": {
+                      "$ref": "#/components/schemas/StatsCompare"
                     },
                     "items": {
                       "type": "array",

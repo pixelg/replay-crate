@@ -13,6 +13,7 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart'
 import { Segmented } from '@/components/ui/segmented'
+import { capitalize, during } from '@/lib/compare'
 import { bucketDate } from '@/lib/stats-ranges'
 
 const axisDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
@@ -32,7 +33,15 @@ export type OverTime = {
   series: Array<{ date: string; byGroup: Array<{ count: number; minutes: number }> }>
   /** Nothing in the span at all. */
   empty: boolean
+  /**
+   * The span it's compared with: what it's called, and the same groups together per bucket, lined
+   * up with `series` by position. Drawn as a dashed line.
+   */
+  compared?: { label: string; note: string; series: Array<{ count: number; minutes: number }> }
 }
+
+/** The compared span's line: its key in the chart. */
+const COMPARED = 'compared'
 
 /** "3 h 20 min", "45 min". */
 function duration(minutes: number) {
@@ -49,7 +58,16 @@ const groupKey = (index: number) => `g${index}`
  * else is left out: it dwarfed the artists and flattened them. The page picks the span (a rolling
  * window, or a year or month).
  */
-export function ListeningOverTime({ overview, emptyText = 'No plays in this range yet.' }: { overview: StatsOverview; emptyText?: string }) {
+export function ListeningOverTime({
+  overview,
+  comparedLabel,
+  emptyText = 'No plays in this range yet.',
+}: {
+  overview: StatsOverview
+  /** What the compared span is called, when there is one. */
+  comparedLabel?: string
+  emptyText?: string
+}) {
   const { artists } = overview
   return (
     <OverTimeChart
@@ -60,7 +78,15 @@ export function ListeningOverTime({ overview, emptyText = 'No plays in this rang
           date: point.date,
           byGroup: point.byArtist.map((artist) => ({ count: artist.plays, minutes: artist.minutes })),
         })),
-        empty: overview.totals.plays === 0,
+        empty: overview.totals.plays === 0 && !overview.compared?.totals.plays,
+        compared:
+          overview.compared && comparedLabel
+            ? {
+                label: comparedLabel,
+                note: `dashed: ${artists.length === 1 ? 'this artist' : 'these artists'} ${during(comparedLabel)}`,
+                series: overview.compared.series.map((point) => ({ count: point.plays, minutes: point.minutes })),
+              }
+            : undefined,
       }}
       title="Who you listened to"
       description={
@@ -79,9 +105,11 @@ export function ListeningOverTime({ overview, emptyText = 'No plays in this rang
 /** The podcast counterpart: the span's top shows by time heard, in time or listens. */
 export function PodcastListeningOverTime({
   overview,
+  comparedLabel,
   emptyText = 'No podcast listens in this range yet.',
 }: {
   overview: PodcastStatsOverview
+  comparedLabel?: string
   emptyText?: string
 }) {
   const { shows } = overview
@@ -94,7 +122,15 @@ export function PodcastListeningOverTime({
           date: point.date,
           byGroup: point.byShow.map((show) => ({ count: show.listens, minutes: show.minutes })),
         })),
-        empty: overview.totals.listens === 0,
+        empty: overview.totals.listens === 0 && !overview.compared?.totals.listens,
+        compared:
+          overview.compared && comparedLabel
+            ? {
+                label: comparedLabel,
+                note: `dashed: ${shows.length === 1 ? 'this show' : 'these shows'} ${during(comparedLabel)}`,
+                series: overview.compared.series.map((point) => ({ count: point.listens, minutes: point.minutes })),
+              }
+            : undefined,
       }}
       title="What you listened to"
       description={shows.length ? `Your top ${shows.length === 1 ? 'show' : `${shows.length} shows`} by time` : 'Your top shows by time'}
@@ -190,7 +226,7 @@ function Fact({ label, value, title }: { label: string; value: string; title?: s
 }
 
 function OverTimeChart({
-  data: { bucket, groups, series, empty },
+  data: { bucket, groups, series, empty, compared },
   title,
   description,
   note,
@@ -226,19 +262,28 @@ function OverTimeChart({
   ] as const
 
   // Top groups get the chart colours in order.
-  const chartConfig: ChartConfig = Object.fromEntries(
-    groups.map((group, index) => [groupKey(index), { label: group.name, color: `var(--chart-${index + 1})` }]),
-  )
-  const data = series.map((point) => ({
-    date: point.date,
-    ...Object.fromEntries(point.byGroup.map((listening, index) => [groupKey(index), listening[measure]])),
-    // Both measures, for the tooltip.
-    listening: Object.fromEntries(point.byGroup.map((listening, index) => [groupKey(index), listening])),
-  }))
+  const chartConfig: ChartConfig = Object.fromEntries([
+    ...groups.map((group, index) => [groupKey(index), { label: group.name, color: `var(--chart-${index + 1})` }]),
+    ...(compared ? [[COMPARED, { label: capitalize(compared.label), color: 'var(--muted-foreground)' }]] : []),
+  ])
+  const data = series.map((point, index) => {
+    const before = compared?.series[index]
+    return {
+      date: point.date,
+      ...Object.fromEntries(point.byGroup.map((listening, group) => [groupKey(group), listening[measure]])),
+      ...(before && { [COMPARED]: before[measure] }),
+      // Both measures, for the tooltip.
+      listening: {
+        ...Object.fromEntries(point.byGroup.map((listening, group) => [groupKey(group), listening])),
+        ...(before && { [COMPARED]: before }),
+      },
+    }
+  })
   const keys = groups.map((_, index) => groupKey(index))
-  const rank = (key: unknown) => keys.indexOf(String(key))
+  // The compared line last, after the groups.
+  const rank = (key: unknown) => (key === COMPARED ? keys.length : keys.indexOf(String(key)))
   const toggle = (key: string) => {
-    const name = groups[keys.indexOf(key)]?.name
+    const name = key === COMPARED ? compared?.label : groups[keys.indexOf(key)]?.name
     if (name === undefined) return
     setHidden((current) => {
       const next = new Set(current)
@@ -254,6 +299,7 @@ function OverTimeChart({
         <CardDescription>
           {description}
           {perWeek && ' · per week'}
+          {compared && ` · ${compared.note}`}
           {note && <span className="block text-xs">{note}</span>}
         </CardDescription>
         <CardAction className="flex flex-wrap items-center justify-end gap-2">
@@ -342,6 +388,18 @@ function OverTimeChart({
                   hide={hidden.has(groups[index]!.name)}
                 />
               ))}
+              {compared && (
+                <Area
+                  dataKey={COMPARED}
+                  type="monotone"
+                  fill="none"
+                  stroke={`var(--color-${COMPARED})`}
+                  strokeDasharray="4 4"
+                  strokeWidth={1.5}
+                  dot={false}
+                  hide={hidden.has(compared.label)}
+                />
+              )}
               {/* Each name toggles its area off and on. */}
               <ChartLegend content={<ChartLegendContent onToggleItem={toggle} className="flex-wrap gap-x-4 gap-y-1" />} />
             </AreaChart>

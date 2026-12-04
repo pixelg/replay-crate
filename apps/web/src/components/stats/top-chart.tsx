@@ -4,6 +4,7 @@ import { Bar, BarChart, LabelList, XAxis, YAxis } from 'recharts'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { during, rankMove, rankMoveTitle } from '@/lib/compare'
 
 export type TopType = 'tracks' | 'artists' | 'albums' | 'genres'
 export type TopMetric = 'plays' | 'minutes'
@@ -52,10 +53,40 @@ function NameLabel(props: { x?: number | string; y?: number | string; value?: un
   )
 }
 
+/** The value at the end of a bar, then (when comparing) how the item moved, muted. */
+function ValueLabel(props: {
+  x?: number | string
+  y?: number | string
+  width?: number | string
+  height?: number | string
+  value?: unknown
+  index?: number
+  moves: Array<{ move: string | null; title: string | null }>
+}) {
+  const x = Number(props.x ?? 0) + Number(props.width ?? 0) + 8
+  const y = Number(props.y ?? 0) + Number(props.height ?? 0) / 2
+  const moved = props.moves[props.index ?? -1]
+  return (
+    <text x={x} y={y} dominantBaseline="central" fontSize={12} className="fill-foreground tabular-nums">
+      {String(props.value ?? '')}
+      {moved?.move && (
+        <tspan dx={6} className="fill-muted-foreground">
+          {moved.title && <title>{moved.title}</title>}
+          {moved.move}
+        </tspan>
+      )}
+    </text>
+  )
+}
+
 type Ranking = {
   type: string
   metric: string
-  items: Array<{ id: string; name: string; subtitle: string | null } & Partial<Record<'plays' | 'listens' | 'minutes', number>>>
+  items: Array<
+    { id: string; rank: number; name: string; subtitle: string | null; previousRank?: number | null } & Partial<
+      Record<'plays' | 'listens' | 'minutes', number>
+    >
+  >
 }
 
 /**
@@ -69,6 +100,8 @@ export function TopChart(props: {
   scope: string
   /** What to say when nothing was played in it. */
   emptyText?: string
+  /** What the compared span is called, when comparing: each item shows how it moved since. */
+  comparedLabel?: string
   onTypeChange: (type: TopType) => void
   onMetricChange: (metric: TopMetric) => void
 }) {
@@ -80,6 +113,7 @@ export function PodcastTopChart(props: {
   top: PodcastStatsTop
   scope: string
   emptyText?: string
+  comparedLabel?: string
   onTypeChange: (type: PodcastTopType) => void
   onMetricChange: (metric: PodcastTopMetric) => void
 }) {
@@ -94,11 +128,13 @@ function RankingChart<T extends string, M extends string>({
   types,
   metrics,
   emptyText,
+  comparedLabel,
   onTypeChange,
   onMetricChange,
 }: {
   top: Ranking
   scope: string
+  comparedLabel?: string
   types: ReadonlyArray<{ value: T; label: string }>
   metrics: ReadonlyArray<{ value: M; label: string }>
   emptyText: string
@@ -107,6 +143,11 @@ function RankingChart<T extends string, M extends string>({
 }) {
   const navigate = useNavigate()
   const data = top.items.map((item) => ({ ...item, label: item.subtitle ? `${item.name} · ${item.subtitle}` : item.name }))
+  const moves = top.items.map((item) => ({
+    move: comparedLabel ? rankMove(item.rank, item.previousRank) : null,
+    title: comparedLabel ? rankMoveTitle(item.rank, item.previousRank, during(comparedLabel)) : null,
+  }))
+  const comparing = moves.some((moved) => moved.move)
   const opens = ['tracks', 'genres', 'shows', 'episodes'].includes(top.type)
 
   return (
@@ -115,6 +156,7 @@ function RankingChart<T extends string, M extends string>({
         <CardTitle>Top {top.type}</CardTitle>
         <CardDescription className="col-start-1">
           By {measureName[top.metric]}, {scope}
+          {comparing && comparedLabel && ` · vs ${comparedLabel}`}
         </CardDescription>
         {/* Four kinds and two measures: on a phone they get their own row under the title. */}
         <CardAction className="col-span-2 col-start-1 row-span-1 row-start-3 mt-2 flex flex-wrap justify-start gap-2 justify-self-start sm:col-span-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:justify-end sm:justify-self-end">
@@ -153,7 +195,7 @@ function RankingChart<T extends string, M extends string>({
           <p className="py-10 text-center text-sm text-muted-foreground">{emptyText}</p>
         ) : (
           <ChartContainer config={chartConfig} className="aspect-auto w-full" style={{ height: data.length * ROW_HEIGHT + 8 }}>
-            <BarChart data={data} layout="vertical" margin={{ top: 16, right: 40 }} barSize={BAR_SIZE} accessibilityLayer>
+            <BarChart data={data} layout="vertical" margin={{ top: 16, right: comparing ? 80 : 40 }} barSize={BAR_SIZE} accessibilityLayer>
               <YAxis dataKey="label" type="category" hide />
               <XAxis dataKey={top.metric} type="number" hide />
               <ChartTooltip cursor={false} content={<ChartTooltipContent indicator="line" nameKey={top.metric} labelKey="name" />} />
@@ -172,7 +214,7 @@ function RankingChart<T extends string, M extends string>({
                 }}
               >
                 <LabelList dataKey="label" content={<NameLabel />} />
-                <LabelList dataKey={top.metric} position="right" offset={8} className="fill-foreground tabular-nums" fontSize={12} />
+                <LabelList dataKey={top.metric} content={<ValueLabel moves={moves} />} />
               </Bar>
             </BarChart>
           </ChartContainer>

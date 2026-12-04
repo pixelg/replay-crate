@@ -8,7 +8,8 @@ import { calendarDays, yearsWithPlays } from './calendar.ts'
 import { genreStats } from './genres.ts'
 import { overview } from './overview.ts'
 import { podcastCalendarDays, podcastOverview, podcastTop, yearsWithListens } from './podcasts.ts'
-import { localDay, period, range, timeZone, type Range, type Span } from './ranges.ts'
+import { compare, localDay, period, range, timeZone, type Range, type Span } from './ranges.ts'
+import { comparedOverview, comparedPodcastOverview, comparedPodcastRanks, comparedRanks } from './compare.ts'
 import { spotifyTop } from './spotify-top.ts'
 import { top } from './top.ts'
 
@@ -23,6 +24,29 @@ const Scope = { range: Range.optional(), period: Period.optional() }
 
 const Listening = z.object({ plays: z.number().int(), minutes: z.number().int() }).openapi('Listening')
 
+const Compare = compare.optional().openapi('StatsCompare', {
+  description:
+    "Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year " +
+    'earlier (`year`). A period still going is compared with as many days of the other. Not for `all`.',
+})
+const Day = z.string().openapi({ description: 'YYYY-MM-DD.' })
+/** The compared span's days, first and last. */
+const ComparedDays = { from: Day, until: Day }
+const PreviousRank = z
+  .number()
+  .int()
+  .nullable()
+  .optional()
+  .openapi({ description: "With `compare`: its rank in the compared span's own ranking, or null when it wasn't played then." })
+
+const OverviewTotals = z.object({
+  plays: z.number().int(),
+  minutes: z.number().int(),
+  tracks: z.number().int(),
+  artists: z.number().int(),
+  newTracks: z.number().int(),
+})
+
 const getOverview = createRoute({
   method: 'get',
   path: '/stats/overview',
@@ -36,7 +60,7 @@ const getOverview = createRoute({
     'zeros. A period still going ends at today.',
   security: signedIn,
   request: {
-    query: z.object({ ...Scope, tz: Tz }),
+    query: z.object({ ...Scope, tz: Tz, compare: Compare }),
   },
   responses: {
     200: jsonResponse(
@@ -44,13 +68,7 @@ const getOverview = createRoute({
         ...Scope,
         tz: z.string(),
         bucket: z.enum(['day', 'week']),
-        totals: z.object({
-          plays: z.number().int(),
-          minutes: z.number().int(),
-          tracks: z.number().int(),
-          artists: z.number().int(),
-          newTracks: z.number().int(),
-        }),
+        totals: OverviewTotals,
         artists: z
           .array(z.object({ id: z.string(), name: z.string(), ...Listening.shape }))
           .openapi({ description: "The span's top artists by plays (not time), most first." }),
@@ -65,6 +83,17 @@ const getOverview = createRoute({
           }),
         ),
         openGaps: z.number().int().openapi({ description: 'Unfilled history gaps reaching into the span.' }),
+        compared: z
+          .object({
+            ...ComparedDays,
+            totals: OverviewTotals,
+            series: z
+              .array(z.object({ date: Day, ...Listening.shape }))
+              .openapi({ description: "Plays and minutes of this span's top `artists` together, per bucket; lines up with `series` by position." }),
+          })
+          .nullable()
+          .optional()
+          .openapi({ description: 'With `compare`: the span it is compared with. Null for `all`.' }),
       }),
       'The overview.',
     ),
@@ -78,6 +107,7 @@ const TopQuery = z.object({
   tz: Tz,
   metric: z.enum(['plays', 'minutes']).default('plays'),
   limit: z.coerce.number().int().min(1).max(50).default(10),
+  compare: Compare,
 })
 
 const getTop = createRoute({
@@ -109,6 +139,7 @@ const getTop = createRoute({
               plays: z.number().int(),
               minutes: z.number().int(),
               rating: Rating.openapi({ description: 'For tracks; always null for artists and albums.' }),
+              previousRank: PreviousRank,
             })
             .openapi('TopItem'),
         ),
@@ -235,6 +266,14 @@ const getSpotifyTop = createRoute({
 
 const ShowListening = z.object({ listens: z.number().int(), minutes: z.number().int() }).openapi('ShowListening')
 
+const PodcastTotals = z.object({
+  listens: z.number().int(),
+  minutes: z.number().int(),
+  episodes: z.number().int(),
+  shows: z.number().int(),
+  finished: z.number().int().openapi({ description: 'Episodes listened to in the span that are now played to the end.' }),
+})
+
 const getPodcastOverview = createRoute({
   method: 'get',
   path: '/stats/podcasts/overview',
@@ -244,9 +283,10 @@ const getPodcastOverview = createRoute({
   description:
     "The podcast counterpart of `/stats/overview`: time heard (the episodes' own time, so 2× counts the time " +
     "heard, not the time it took) and listens per bucket, split by the span's top 5 shows by time and everything " +
-    'else. Bucketed by week past 90 days, else by day, in local days of `tz`. A listen counts where it ended.',
+    'else. Bucketed by week past 90 days, else by day, in local days of `tz`. A listen counts where it ended; an ' +
+    "estimated one (from a resume point) spreads its time evenly over its window's days, and counts as a listen on its last.",
   security: signedIn,
-  request: { query: z.object({ ...Scope, tz: Tz }) },
+  request: { query: z.object({ ...Scope, tz: Tz, compare: Compare }) },
   responses: {
     200: jsonResponse(
       z
@@ -254,13 +294,7 @@ const getPodcastOverview = createRoute({
           ...Scope,
           tz: z.string(),
           bucket: z.enum(['day', 'week']),
-          totals: z.object({
-            listens: z.number().int(),
-            minutes: z.number().int(),
-            episodes: z.number().int(),
-            shows: z.number().int(),
-            finished: z.number().int().openapi({ description: "Episodes listened to in the span that are now played to the end." }),
-          }),
+          totals: PodcastTotals,
           shows: z
             .array(z.object({ id: z.string(), name: z.string(), thumbUrl: z.string().nullable(), ...ShowListening.shape }))
             .openapi({ description: "The span's top shows by time heard, most first." }),
@@ -273,6 +307,17 @@ const getPodcastOverview = createRoute({
               others: ShowListening.openapi({ description: 'Every other show.' }),
             }),
           ),
+          compared: z
+            .object({
+              ...ComparedDays,
+              totals: PodcastTotals,
+              series: z
+                .array(z.object({ date: Day, ...ShowListening.shape }))
+                .openapi({ description: "Listens and minutes of this span's top `shows` together, per bucket; lines up with `series` by position." }),
+            })
+            .nullable()
+            .optional()
+            .openapi({ description: 'With `compare`: the span it is compared with. Null for `all`.' }),
         })
         .openapi('PodcastStatsOverview'),
       'The overview.',
@@ -287,6 +332,7 @@ const PodcastTopQuery = z.object({
   tz: Tz,
   metric: z.enum(['minutes', 'listens']).default('minutes'),
   limit: z.coerce.number().int().min(1).max(50).default(10),
+  compare: Compare,
 })
 
 const getPodcastTop = createRoute({
@@ -311,6 +357,7 @@ const getPodcastTop = createRoute({
               imageUrl: z.string().nullable(),
               listens: z.number().int(),
               minutes: z.number().int(),
+              previousRank: PreviousRank,
             })
             .openapi('PodcastTopItem'),
         ),
@@ -367,15 +414,23 @@ export function statsRoutes(deps: AppDeps) {
       const query = c.req.valid('query')
       const span = spanOf(query)
       if (!span) return c.json(bothGiven(), 400)
-      return c.json(await overview(deps.db, c.var.user.id, { span, tz: query.tz, now: now() }), 200)
+      const at = now()
+      const result = await overview(deps.db, c.var.user.id, { span, tz: query.tz, now: at })
+      if (!query.compare) return c.json(result, 200)
+      const artistIds = result.artists.map((artist) => artist.id)
+      const compared = await comparedOverview(deps.db, c.var.user.id, { span, how: query.compare, tz: query.tz, now: at, artistIds })
+      return c.json({ ...result, compared }, 200)
     })
 
     .openapi({ ...getTop, middleware: auth }, async (c) => {
-      const { type, range, period, tz, metric, limit } = c.req.valid('query')
+      const { type, range, period, tz, metric, limit, compare: how } = c.req.valid('query')
       const span = spanOf({ range, period })
       if (!span) return c.json(bothGiven(), 400)
-      const items = await top(deps.db, c.var.user.id, { type, span, tz, metric, limit, now: now() })
-      return c.json({ type, ...span, tz, metric, limit, items }, 200)
+      const at = now()
+      const items = await top(deps.db, c.var.user.id, { type, span, tz, metric, limit, now: at })
+      const ranks = how ? await comparedRanks(deps.db, c.var.user.id, { type, metric, span, how, tz, now: at }) : null
+      const ranked = ranks ? items.map((item) => ({ ...item, previousRank: ranks.get(item.id) ?? null })) : items
+      return c.json({ type, ...span, tz, metric, limit, ...(how && { compare: how }), items: ranked }, 200)
     })
 
     .openapi({ ...getGenres, middleware: auth }, async (c) => {
@@ -397,15 +452,23 @@ export function statsRoutes(deps: AppDeps) {
       const query = c.req.valid('query')
       const span = spanOf(query)
       if (!span) return c.json(bothGiven(), 400)
-      return c.json(await podcastOverview(deps.db, c.var.user.id, { span, tz: query.tz, now: now() }), 200)
+      const at = now()
+      const result = await podcastOverview(deps.db, c.var.user.id, { span, tz: query.tz, now: at })
+      if (!query.compare) return c.json(result, 200)
+      const showIds = result.shows.map((show) => show.id)
+      const compared = await comparedPodcastOverview(deps.db, c.var.user.id, { span, how: query.compare, tz: query.tz, now: at, showIds })
+      return c.json({ ...result, compared }, 200)
     })
 
     .openapi({ ...getPodcastTop, middleware: auth }, async (c) => {
-      const { type, range, period, tz, metric, limit } = c.req.valid('query')
+      const { type, range, period, tz, metric, limit, compare: how } = c.req.valid('query')
       const span = spanOf({ range, period })
       if (!span) return c.json(bothGiven(), 400)
-      const items = await podcastTop(deps.db, c.var.user.id, { type, metric, span, tz, limit, now: now() })
-      return c.json({ type, ...span, tz, metric, limit, items }, 200)
+      const at = now()
+      const items = await podcastTop(deps.db, c.var.user.id, { type, metric, span, tz, limit, now: at })
+      const ranks = how ? await comparedPodcastRanks(deps.db, c.var.user.id, { type, metric, span, how, tz, now: at }) : null
+      const ranked = ranks ? items.map((item) => ({ ...item, previousRank: ranks.get(item.id) ?? null })) : items
+      return c.json({ type, ...span, tz, metric, limit, ...(how && { compare: how }), items: ranked }, 200)
     })
 
     .openapi({ ...getPodcastCalendar, middleware: auth }, async (c) => {

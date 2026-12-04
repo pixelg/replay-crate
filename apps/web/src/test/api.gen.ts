@@ -964,7 +964,7 @@ export interface paths {
         };
         /**
          * Podcast totals and listening over time
-         * @description The podcast counterpart of `/stats/overview`: time heard (the episodes' own time, so 2× counts the time heard, not the time it took) and listens per bucket, split by the span's top 5 shows by time and everything else. Bucketed by week past 90 days, else by day, in local days of `tz`. A listen counts where it ended.
+         * @description The podcast counterpart of `/stats/overview`: time heard (the episodes' own time, so 2× counts the time heard, not the time it took) and listens per bucket, split by the span's top 5 shows by time and everything else. Bucketed by week past 90 days, else by day, in local days of `tz`. A listen counts where it ended; an estimated one (from a resume point) spreads its time evenly over its window's days, and counts as a listen on its last.
          */
         get: operations["getPodcastStatsOverview"];
         put?: never;
@@ -2189,6 +2189,11 @@ export interface components {
             plays: number;
             minutes: number;
         };
+        /**
+         * @description Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`.
+         * @enum {string}
+         */
+        StatsCompare: "previous" | "year";
         TopItem: {
             rank: number;
             id: string;
@@ -2199,6 +2204,8 @@ export interface components {
             plays: number;
             minutes: number;
             rating: components["schemas"]["Rating"] & unknown;
+            /** @description With `compare`: its rank in the compared span's own ranking, or null when it wasn't played then. */
+            previousRank?: number | null;
         };
         StatsGenres: {
             range?: components["schemas"]["StatsRange"];
@@ -2268,6 +2275,28 @@ export interface components {
                 byShow: components["schemas"]["ShowListening"][];
                 others: components["schemas"]["ShowListening"] & unknown;
             }[];
+            /** @description With `compare`: the span it is compared with. Null for `all`. */
+            compared?: {
+                /** @description YYYY-MM-DD. */
+                from: string;
+                /** @description YYYY-MM-DD. */
+                until: string;
+                totals: {
+                    listens: number;
+                    minutes: number;
+                    episodes: number;
+                    shows: number;
+                    /** @description Episodes listened to in the span that are now played to the end. */
+                    finished: number;
+                };
+                /** @description Listens and minutes of this span's top `shows` together, per bucket; lines up with `series` by position. */
+                series: {
+                    /** @description YYYY-MM-DD. */
+                    date: string;
+                    listens: number;
+                    minutes: number;
+                }[];
+            } | null;
         };
         ShowListening: {
             listens: number;
@@ -2282,6 +2311,8 @@ export interface components {
             imageUrl: string | null;
             listens: number;
             minutes: number;
+            /** @description With `compare`: its rank in the compared span's own ranking, or null when it wasn't played then. */
+            previousRank?: number | null;
         };
         SpotifyTopItem: {
             rank: number;
@@ -5766,6 +5797,8 @@ export interface operations {
                 period?: components["schemas"]["StatsPeriod"];
                 /** @description IANA time zone for day boundaries. */
                 tz?: string;
+                /** @description Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`. */
+                compare?: components["schemas"]["StatsCompare"];
             };
             header?: never;
             path?: never;
@@ -5811,6 +5844,27 @@ export interface operations {
                         }[];
                         /** @description Unfilled history gaps reaching into the span. */
                         openGaps: number;
+                        /** @description With `compare`: the span it is compared with. Null for `all`. */
+                        compared?: {
+                            /** @description YYYY-MM-DD. */
+                            from: string;
+                            /** @description YYYY-MM-DD. */
+                            until: string;
+                            totals: {
+                                plays: number;
+                                minutes: number;
+                                tracks: number;
+                                artists: number;
+                                newTracks: number;
+                            };
+                            /** @description Plays and minutes of this span's top `artists` together, per bucket; lines up with `series` by position. */
+                            series: {
+                                /** @description YYYY-MM-DD. */
+                                date: string;
+                                plays: number;
+                                minutes: number;
+                            }[];
+                        } | null;
                     };
                 };
             };
@@ -5855,6 +5909,8 @@ export interface operations {
                 tz?: string;
                 metric?: "plays" | "minutes";
                 limit?: number;
+                /** @description Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`. */
+                compare?: components["schemas"]["StatsCompare"];
             };
             header?: never;
             path?: never;
@@ -5889,6 +5945,7 @@ export interface operations {
                         metric: "plays" | "minutes";
                         /** @default 10 */
                         limit: number;
+                        compare?: components["schemas"]["StatsCompare"];
                         items: components["schemas"]["TopItem"][];
                     };
                 };
@@ -6048,6 +6105,8 @@ export interface operations {
                 period?: components["schemas"]["StatsPeriod"];
                 /** @description IANA time zone for day boundaries. */
                 tz?: string;
+                /** @description Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`. */
+                compare?: components["schemas"]["StatsCompare"];
             };
             header?: never;
             path?: never;
@@ -6105,6 +6164,8 @@ export interface operations {
                 tz?: string;
                 metric?: "minutes" | "listens";
                 limit?: number;
+                /** @description Compare with the span just before (`previous`: the 30 days before, the month or year before) or the same days a year earlier (`year`). A period still going is compared with as many days of the other. Not for `all`. */
+                compare?: components["schemas"]["StatsCompare"];
             };
             header?: never;
             path?: never;
@@ -6139,6 +6200,7 @@ export interface operations {
                         metric: "minutes" | "listens";
                         /** @default 10 */
                         limit: number;
+                        compare?: components["schemas"]["StatsCompare"];
                         items: components["schemas"]["PodcastTopItem"][];
                     };
                 };

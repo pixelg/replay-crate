@@ -2,7 +2,7 @@ import { schema, type Db } from '@replay-crate/db'
 import { and, asc, count, countDistinct, desc, eq, gte, inArray, lt, sql, sum } from 'drizzle-orm'
 import { loadTrackArtists } from '../history/queries.ts'
 import { loadRatings } from '../tracks/ratings.ts'
-import { periodDays, rangeStartDay, type Span } from './ranges.ts'
+import { spanBounds, type Span } from './ranges.ts'
 
 const { albumArtists, albums, artistGenres, artists, genres, plays, trackArtists, tracks } = schema
 
@@ -35,20 +35,24 @@ export async function top(
     metric,
     limit,
     now,
-  }: { type: TopType; span: Span; tz: string; metric: TopMetric; limit: number; now: Date },
+    bare = false,
+  }: {
+    type: TopType
+    span: Span
+    tz: string
+    metric: TopMetric
+    limit: number
+    now: Date
+    /** Ranks only: skip subtitles and ratings (a comparison's ranking). */
+    bare?: boolean
+  },
 ): Promise<TopItem[]> {
-  let inRange
-  if ('period' in span) {
-    const { from, to } = periodDays(span.period)
-    inRange = and(
-      eq(plays.userId, userId),
-      gte(plays.playedAt, sql`(${from}::timestamp at time zone ${tz})`),
-      lt(plays.playedAt, sql`(${to}::timestamp at time zone ${tz})`),
-    )
-  } else {
-    const since = rangeStartDay(span.range, now, tz)
-    inRange = and(eq(plays.userId, userId), since ? gte(plays.playedAt, sql`(${since}::timestamp at time zone ${tz})`) : undefined)
-  }
+  const { from, to } = spanBounds(span, now, tz)
+  const inRange = and(
+    eq(plays.userId, userId),
+    from === null ? undefined : gte(plays.playedAt, sql`(${from}::timestamp at time zone ${tz})`),
+    to === null ? undefined : lt(plays.playedAt, sql`(${to}::timestamp at time zone ${tz})`),
+  )
   const playCount = count()
   const ms = sum(sql`coalesce(${plays.msPlayed}, ${tracks.durationMs})`).mapWith(Number)
   const [first, second] = metric === 'plays' ? [playCount, ms] : [ms, playCount]
@@ -68,10 +72,12 @@ export async function top(
         .groupBy(tracks.id, tracks.name, albums.thumbUrl)
         .orderBy(desc(first), desc(second), asc(tracks.name))
         .limit(limit)
-      const credits = await loadTrackArtists(
-        db,
-        rows.map((row) => row.id),
-      )
+      const credits = bare
+        ? new Map<string, Array<{ name: string }>>()
+        : await loadTrackArtists(
+            db,
+            rows.map((row) => row.id),
+          )
       subtitles = new Map(rows.map((row) => [row.id, credits.get(row.id)?.map((a) => a.name).join(', ') ?? null]))
       break
     }
@@ -102,7 +108,7 @@ export async function top(
         .groupBy(albums.id, albums.name, albums.thumbUrl)
         .orderBy(desc(first), desc(second), asc(albums.name))
         .limit(limit)
-      const ids = rows.map((row) => row.id)
+      const ids = bare ? [] : rows.map((row) => row.id)
       const primary = ids.length
         ? await db
             .select({ albumId: albumArtists.albumId, name: artists.name })
@@ -139,7 +145,7 @@ export async function top(
         .limit(limit)
       rows = genreRows.map((row) => ({ ...row, id: String(row.id), imageUrl: null }))
       // How many of the span's artists each genre covers.
-      const ids = genreRows.map((row) => row.id)
+      const ids = bare ? [] : genreRows.map((row) => row.id)
       const artistCounts = ids.length
         ? await db
             .select({ genreId: artistGenres.genreId, artists: countDistinct(trackArtists.artistId) })
@@ -156,7 +162,7 @@ export async function top(
     }
   }
 
-  const ratings = type === 'tracks' ? await loadRatings(db, userId, rows.map((row) => row.id)) : new Map<string, number>()
+  const ratings = type === 'tracks' && !bare ? await loadRatings(db, userId, rows.map((row) => row.id)) : new Map<string, number>()
   return rows.map((row, index) => ({
     rank: index + 1,
     id: row.id,

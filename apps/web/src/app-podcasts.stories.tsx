@@ -285,6 +285,24 @@ export const PodcastStats = meta.story({
   },
 })
 
+export const PodcastStatsCompared = meta.story({
+  args: { path: '/stats?year=2026&month=9&compare=previous' },
+  beforeEach: inPodcastMode,
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  play: async ({ canvas }) => {
+    const main = within(await canvas.findByRole('main'))
+    await expect(await main.findByRole('combobox', { name: 'Compare with' }, { timeout: 5_000 })).toHaveTextContent('Previous period')
+    const totals = within(main.getByRole('list', { name: 'Totals' }))
+    const finished = within(totals.getByText('Finished').closest('li')!)
+    await expect(await finished.findByText('— same vs August')).toBeVisible()
+    await expect(within(totals.getByText('Listens').closest('li')!).getByText(/^▼ \d+% vs August$/)).toBeVisible()
+    const chart = within((await main.findByText('What you listened to')).closest('[data-slot=card]') as HTMLElement)
+    await expect(chart.getByText(/dashed: these shows in August/)).toBeVisible()
+    const top = within((await main.findByText('Top shows')).closest('[data-slot=card]') as HTMLElement)
+    for (const move of ['–', 'New']) await expect(await top.findByText(move)).toBeInTheDocument()
+  },
+})
+
 export const StatsKeepTheirRangeAcrossModes = meta.story({
   args: { path: '/stats?range=90d' },
   play: async ({ canvas, userEvent }) => {

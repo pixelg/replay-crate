@@ -1196,3 +1196,60 @@ export const failedJobs: FailedJob[] = [
     failedAt: new Date(Date.now() - 7_200_000).toISOString(),
   },
 ]
+
+// Comparing (#393). The fixtures' other span: a little quieter, the same artists and shows a bit less.
+
+const pad2 = (n: number) => String(n).padStart(2, '0')
+const lastOfMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate()
+
+/** The days a fixture span is compared with: the month or year before or a year earlier, or days ending earlier. */
+export function comparedDays(scope: { range?: string | null; period?: string | null }, how: 'previous' | 'year') {
+  const period = scope.period
+  if (period?.length === 7) {
+    let [year, month] = period.split('-').map(Number) as [number, number]
+    if (how === 'year') year -= 1
+    else if (month === 1) [year, month] = [year - 1, 12]
+    else month -= 1
+    return { from: `${year}-${pad2(month)}-01`, until: `${year}-${pad2(month)}-${pad2(lastOfMonth(year, month))}` }
+  }
+  if (period) return { from: `${Number(period) - 1}-01-01`, until: `${Number(period) - 1}-12-31` }
+  const days = { '7d': 7, '30d': 30, '90d': 90, '1y': 365 }[scope.range ?? '30d'] ?? 30
+  const back = how === 'year' ? 365 : days
+  const day = (offset: number) => localDayKey(new Date(Date.now() - offset * 86_400_000))
+  return { from: day(back + days - 1), until: day(back) }
+}
+
+/** `overview`'s compared span: 85% of the plays, and its top artists together at 80%, per bucket. */
+export function comparedOverview(overview: StatsOverview, days: { from: string; until: string }): NonNullable<StatsOverview['compared']> {
+  const { totals } = overview
+  return {
+    ...days,
+    totals: {
+      plays: Math.round(totals.plays * 0.85),
+      minutes: Math.round(totals.minutes * 0.9),
+      tracks: 230,
+      artists: 97,
+      newTracks: Math.round(totals.newTracks * 1.5),
+    },
+    series: overview.series.map((point) => {
+      const plays = point.byArtist.reduce((sum, artist) => sum + artist.plays, 0)
+      const minutes = point.byArtist.reduce((sum, artist) => sum + artist.minutes, 0)
+      return { date: point.date, plays: Math.round(plays * 0.8), minutes: Math.round(minutes * 0.8) }
+    }),
+  }
+}
+
+/** The podcast counterpart. */
+export function comparedPodcastOverview(
+  overview: PodcastStatsOverview,
+  days: { from: string; until: string },
+): NonNullable<PodcastStatsOverview['compared']> {
+  return {
+    ...days,
+    totals: { ...overview.totals, listens: Math.round(overview.totals.listens * 1.2), minutes: Math.round(overview.totals.minutes * 1.1), finished: 4 },
+    series: overview.series.map((point) => ({ date: point.date, listens: point.listens, minutes: Math.round(point.minutes * 1.1) })),
+  }
+}
+
+/** Where the top items ranked in the compared span, in order: up one, down one, new, the same. */
+export const previousRanks = [2, 1, null, 4, 5, 6, 7, 8, 9, 10]

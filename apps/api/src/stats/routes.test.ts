@@ -291,6 +291,57 @@ describe('stats', () => {
     })
   })
 
+  describe('comparing two spans', () => {
+    beforeEach(async () => {
+      // The week before the last seven days: Loop once, Other once.
+      ctx.advance(60_000)
+      ctx.spotify.getRecentlyPlayed.mockResolvedValueOnce({
+        items: [play(other, '2026-09-13T12:00:00.000Z'), play(loop, '2026-09-12T12:00:00.000Z')],
+        cursors: null,
+      })
+      await ctx.app.request('/api/v1/history/sync', { method: 'POST', headers: { Cookie: cookie, Origin: 'http://127.0.0.1:5173' } })
+    })
+
+    it("adds the span before's totals, and its plays of this span's top artists by bucket", async () => {
+      const body = await json(await get('/api/v1/stats/overview?range=7d&tz=UTC&compare=previous'))
+      expect(body.artists.map((artist: { id: string }) => artist.id)).toEqual(['band'])
+      expect(body.compared).toMatchObject({ from: '2026-09-08', until: '2026-09-14', totals: { plays: 2, tracks: 2, artists: 3 } })
+      // Lined up with this week's days; Solo isn't one of this week's top artists, so only Loop counts.
+      expect(body.compared.series).toHaveLength(body.series.length)
+      expect(body.compared.series.map((point: { plays: number }) => point.plays)).toEqual([0, 0, 0, 0, 1, 0, 0])
+      expect(body.compared.series[4]).toEqual({ date: '2026-09-12', plays: 1, minutes: 3 })
+    })
+
+    it('compares a month so far with as much of the other month', async () => {
+      const previous = await json(await get('/api/v1/stats/overview?period=2026-09&tz=UTC&compare=previous'))
+      expect(previous.compared).toMatchObject({ from: '2026-08-01', until: '2026-08-21' })
+      const lastYear = await json(await get('/api/v1/stats/overview?period=2026-06&tz=UTC&compare=year'))
+      expect(lastYear.compared).toMatchObject({ from: '2025-06-01', until: '2025-06-30', totals: { plays: 0 } })
+      expect(lastYear.compared.series).toHaveLength(30)
+    })
+
+    it('has nothing to compare all time with, and leaves it out unless asked', async () => {
+      expect((await json(await get('/api/v1/stats/overview?range=all&compare=year'))).compared).toBeNull()
+      expect(await json(await get('/api/v1/stats/overview?range=7d'))).not.toHaveProperty('compared')
+    })
+
+    it("gives each top item its rank in the other span's own ranking", async () => {
+      const body = await json(await get('/api/v1/stats/top?type=tracks&range=7d&tz=UTC&compare=previous'))
+      expect(body.compare).toBe('previous')
+      expect(body.items.map((item: { id: string; rank: number; previousRank: number | null }) => [item.id, item.rank, item.previousRank])).toEqual([
+        ['loop', 1, 1],
+        ['fresh', 2, null],
+      ])
+      const artists = await json(await get('/api/v1/stats/top?type=artists&range=7d&tz=UTC&compare=previous'))
+      // Last week: Band and Guest (Loop) and Solo (Other), one play each, by name.
+      expect(artists.items.map((item: { id: string; previousRank: number | null }) => [item.id, item.previousRank])).toEqual([
+        ['band', 1],
+        ['guest', 2],
+      ])
+      expect((await json(await get('/api/v1/stats/top?range=7d'))).items[0]).not.toHaveProperty('previousRank')
+    })
+  })
+
   describe('GET /api/v1/stats/calendar', () => {
     beforeEach(async () => {
       // Older years: two plays in 2023, and New Year's Eve 2019 in UTC (already 2020 in Tokyo).

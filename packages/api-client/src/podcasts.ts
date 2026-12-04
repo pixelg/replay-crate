@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from '@tanstack/react-query'
 import type { InferResponseType } from 'hono/client'
 import { ApiError, expectOk, send } from './errors.ts'
-import type { ApiClient } from './index.ts'
+import type { ApiClient, StatsCompare } from './index.ts'
 
 // Podcasts: listens, episodes and shows. Their query keys start with `['listens']`, `['episodes']`
 // and `['shows']`, apart from music's, so one mode's data never stands in for the other's.
@@ -79,18 +79,21 @@ export const listensTimelineQueryOptions = (api: ApiClient, tz: string) =>
   })
 
 /** Podcast totals and listening over time. Under `['listens']`: new listens change them. */
-export const podcastStatsOverviewQueryOptions = (api: ApiClient, scope: Scope, tz: string) =>
+export const podcastStatsOverviewQueryOptions = (api: ApiClient, scope: Scope, tz: string, compare?: StatsCompare) =>
   queryOptions({
-    queryKey: ['listens', 'stats', 'overview', scope, tz],
+    queryKey: ['listens', 'stats', 'overview', scope, tz, compare ?? null],
     queryFn: async (): Promise<PodcastStatsOverview> => {
       const endpoint = 'GET /api/v1/stats/podcasts/overview'
-      return expectOk(await send(endpoint, () => api.stats.podcasts.overview.$get({ query: { ...scope, tz } })), endpoint)
+      return expectOk(
+        await send(endpoint, () => api.stats.podcasts.overview.$get({ query: { ...scope, tz, ...(compare && { compare }) } })),
+        endpoint,
+      )
     },
   })
 
 export const podcastStatsTopQueryOptions = (
   api: ApiClient,
-  query: Scope & { type: PodcastStatsTop['type']; metric: PodcastStatsTop['metric']; tz: string },
+  query: Scope & { type: PodcastStatsTop['type']; metric: PodcastStatsTop['metric']; tz: string; compare?: StatsCompare },
 ) =>
   queryOptions({
     queryKey: ['listens', 'stats', 'top', query],

@@ -250,3 +250,77 @@ export const StatsPlaysPerDayFollowsTheYear = meta.story({
     await expect(canvas.getByRole('button', { name: 'Earlier year' })).toBeDisabled()
   },
 })
+
+/** The tile for `label` in the totals. */
+const tile = (canvas: ReturnType<typeof within>, label: string) =>
+  within(within(canvas.getByRole('list', { name: 'Totals' })).getByText(label).closest('li')!)
+
+export const StatsComparedWithThePreviousPeriod = meta.story({
+  args: { path: '/stats?compare=previous' },
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('combobox', { name: 'Compare with' })).toHaveTextContent('Previous period')
+    // Each total says how it changed; hovering names the other span's number.
+    await expect(await tile(canvas, 'Plays').findByText(/^▲ \d+% vs previous 30 days$/)).toBeVisible()
+    const fresh = tile(canvas, 'New to you').getByText('▼ 33% vs previous 30 days')
+    await expect(fresh.closest('[title]')).toHaveAttribute('title', expect.stringMatching(/^previous 30 days: \d+ new$/))
+
+    const chart = within((await canvas.findByText('Who you listened to')).closest('[data-slot=card]') as HTMLElement)
+    await expect(chart.getByText(/dashed: these artists in the previous 30 days/)).toBeVisible()
+    await expect(chart.getByText('Previous 30 days')).toBeVisible()
+
+    // The top list shows how each moved: up one, down one, new, the same.
+    const top = within((await canvas.findByText('Top tracks')).closest('[data-slot=card]') as HTMLElement)
+    await expect(top.getByText('By play count, last 30 days · vs previous 30 days')).toBeVisible()
+    for (const move of ['▲1', '▼1', 'New', '–']) await expect(await top.findByText(move)).toBeInTheDocument()
+  },
+})
+
+export const StatsMonthAgainstLastYear = meta.story({
+  args: { path: '/stats?year=2026&month=9&compare=year' },
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('heading', { level: 1, name: 'Your September 2026' })).toBeVisible()
+    await canvas.findByRole('list', { name: 'Totals' })
+    await expect(await tile(canvas, 'Plays').findByText(/vs September 2025$/)).toBeVisible()
+    const chart = within((await canvas.findByText('Who you listened to')).closest('[data-slot=card]') as HTMLElement)
+    await expect(chart.getByText('September 2025')).toBeVisible()
+    await expect(chart.getByText(/dashed: these artists in September 2025/)).toBeVisible()
+  },
+})
+
+export const StatsPicksWhatToCompare = meta.story({
+  args: { path: '/stats' },
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('list', { name: 'Totals' })).toBeVisible()
+    await expect(tile(canvas, 'Plays').queryByText(/ vs /)).toBeNull()
+
+    await userEvent.click(canvas.getByRole('combobox', { name: 'Compare with' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Same time last year' }))
+    await expect(await tile(canvas, 'Plays').findByText(/vs a year ago$/)).toBeVisible()
+
+    // All time has nothing before it; the choice comes back with a span that has.
+    const ranges = within(canvas.getByRole('group', { name: 'Time range' }))
+    await userEvent.click(ranges.getByRole('button', { name: 'All time' }))
+    await waitFor(() => expect(canvas.queryByRole('combobox', { name: 'Compare with' })).toBeNull())
+    await waitFor(() => expect(tile(canvas, 'Plays').queryByText(/ vs /)).toBeNull())
+    await userEvent.click(ranges.getByRole('button', { name: '7 days' }))
+    await expect(await canvas.findByRole('combobox', { name: 'Compare with' })).toHaveTextContent('Same time last year')
+    await expect(await tile(canvas, 'Plays').findByText(/vs a year ago$/)).toBeVisible()
+
+    await userEvent.click(canvas.getByRole('combobox', { name: 'Compare with' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'Off' }))
+    await waitFor(() => expect(tile(canvas, 'Plays').queryByText(/ vs /)).toBeNull())
+  },
+})
+
+export const StatsCompareOnPhone = meta.story({
+  args: { path: '/stats?compare=previous' },
+  globals: { viewport: { value: 'mobile2', isRotated: false } },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('combobox', { name: 'Compare with' })).toBeVisible()
+    await canvas.findByRole('list', { name: 'Totals' })
+    await expect(await tile(canvas, 'Plays').findByText(/vs previous 30 days$/)).toBeVisible()
+  },
+})

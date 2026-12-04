@@ -1,6 +1,6 @@
 import { schema, type Db } from '@replay-crate/db'
 import { eq, min } from 'drizzle-orm'
-import { addDays, localDay, periodDays, RANGE_DAYS, weekStart, type Span } from './ranges.ts'
+import { addDays, localDay, spanBounds, spanBucket, weekStart, type Span } from './ranges.ts'
 
 const { plays } = schema
 
@@ -21,13 +21,9 @@ export type SpanDays = {
  */
 export async function spanDays(db: Db, userId: string, { span, tz, now }: { span: Span; tz: string; now: Date }): Promise<SpanDays> {
   const today = localDay(now, tz)
-  if ('period' in span) {
-    const days = periodDays(span.period)
-    return { today, startDay: days.from, endDay: days.to, bucket: span.period.length === 4 ? 'week' : 'day' }
-  }
-  const days = RANGE_DAYS[span.range]
-  const bucket: Bucket = days === null || days > 90 ? 'week' : 'day'
-  if (days !== null) return { today, startDay: addDays(today, -(days - 1)), endDay: null, bucket }
+  const bucket = spanBucket(span)
+  const { from, to } = spanBounds(span, now, tz)
+  if (from !== null) return { today, startDay: from, endDay: to, bucket }
   const [first] = await db.select({ at: min(plays.playedAt) }).from(plays).where(eq(plays.userId, userId))
   return { today, startDay: first?.at ? localDay(new Date(first.at), tz) : null, endDay: null, bucket }
 }

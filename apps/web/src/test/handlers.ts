@@ -2,6 +2,10 @@ import { createOpenApiHttp } from 'openapi-msw'
 import type { TrackPlaysOverTime } from '@replay-crate/api-client'
 import type { paths } from './api.gen.ts'
 import {
+  comparedDays,
+  comparedOverview,
+  comparedPodcastOverview,
+  previousRanks,
   backgroundStatus,
   devices,
   podcastSearchResponse,
@@ -149,18 +153,27 @@ export const handlers = {
     http.get('/api/v1/stats/podcasts/overview', ({ query, response }) => {
       const { range, ...overview } = podcastStatsOverview()
       const period = query.get('period')
-      return response(200).json(period ? { period, ...overview } : { range, ...overview })
+      const how = query.get('compare')
+      const compared =
+        how && (period || query.get('range') !== 'all')
+          ? comparedPodcastOverview({ range, ...overview }, comparedDays({ range: query.get('range'), period }, how))
+          : null
+      return response(200).json({ ...(period ? { period } : { range }), ...overview, ...(how && { compared }) })
     }),
     http.get('/api/v1/stats/podcasts/top', ({ query, response }) => {
       const { range, ...top } = podcastStatsTop
       const period = query.get('period')
       const type = (query.get('type') as typeof podcastStatsTop.type | null) ?? 'shows'
+      const items = type === 'episodes' ? podcastTopEpisodes : top.items
+      const how = query.get('compare')
+      const ranked = how && (period || query.get('range') !== 'all') ? items.map((item, n) => ({ ...item, previousRank: n === 0 ? 1 : null })) : items
       return response(200).json({
         ...top,
-        items: type === 'episodes' ? podcastTopEpisodes : top.items,
+        items: ranked,
         ...(period ? { period } : { range }),
         type,
         metric: (query.get('metric') as typeof podcastStatsTop.metric | null) ?? 'minutes',
+        ...(how && { compare: how }),
       })
     }),
     http.get('/api/v1/stats/podcasts/calendar', ({ query, response }) => {
@@ -205,7 +218,12 @@ export const handlers = {
     http.get('/api/v1/stats/overview', ({ query, response }) => {
       const { range, ...overview } = statsOverview()
       const period = query.get('period')
-      return response(200).json(period ? { period, ...overview } : { range, ...overview })
+      const how = query.get('compare')
+      const compared =
+        how && (period || query.get('range') !== 'all')
+          ? comparedOverview({ range, ...overview }, comparedDays({ range: query.get('range'), period }, how))
+          : null
+      return response(200).json({ ...(period ? { period } : { range }), ...overview, ...(how && { compared }) })
     }),
     http.get('/api/v1/stats/genres', ({ query, response }) => {
       const { range, ...stats } = statsGenres()
@@ -216,12 +234,16 @@ export const handlers = {
       const { range, ...top } = statsTop
       const period = query.get('period')
       const type = (query.get('type') as typeof statsTop.type | null) ?? 'tracks'
+      const items = type === 'genres' ? topGenres : top.items
+      const how = query.get('compare')
+      const ranked = how && (period || query.get('range') !== 'all') ? items.map((item, n) => ({ ...item, previousRank: previousRanks[n] ?? null })) : items
       return response(200).json({
         ...top,
-        items: type === 'genres' ? topGenres : top.items,
+        items: ranked,
         ...(period ? { period } : { range }),
         type,
         metric: (query.get('metric') as typeof statsTop.metric | null) ?? 'plays',
+        ...(how && { compare: how }),
       })
     }),
     http.get('/api/v1/stats/spotify-top', ({ response }) => response(200).json(spotifyTop)),
