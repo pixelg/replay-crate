@@ -1,7 +1,7 @@
 import { createRoute, z } from '@hono/zod-openapi'
-import { schema } from '@replay-crate/db'
+import { schema, type Db } from '@replay-crate/db'
 import { SpotifyApiError } from '@replay-crate/spotify'
-import { and, count, desc, eq, gte, lt, max, sql } from 'drizzle-orm'
+import { and, count, desc, eq, gte, lt, max, sql, type SQL } from 'drizzle-orm'
 import { requireUser } from '../auth/middleware.ts'
 import type { AppDeps } from '../deps.ts'
 import { createRouter, errorResponses, invalidRequest, signedIn } from '../lib/openapi.ts'
@@ -36,6 +36,65 @@ function olderThan(cursor: string) {
     : sql`(${episodeListens.endedAt}, ${episodeListens.id}) < (${at.toISOString()}::timestamptz, ${Number(id)})`
 }
 
+const rowsOf = async <T>(db: Db, query: SQL) => ((await db.execute(query)) as unknown as { rows: T[] }).rows
+
+/** The day a listen ended on, in `tz`. */
+const listenDay = (tz: string) => sql`(ended_at at time zone ${tz})::date`
+
+type ListenSource = (typeof schema.listenSource.enumValues)[number]
+
+/**
+ * History's rows: each episode's listens on one day in `tz` (the player records a listen every
+ * time it's paused and picked up again), as the newest of them with the time heard in all of them.
+ * Paged and cut at the cursor as rows, so a page holds as many rows as asked for.
+ */
+async function dayRows(db: Db, mine: SQL, tz: string, before: string | undefined, limit: number, offset: number) {
+  let after = sql`true`
+  if (before) {
+    const [time, id] = before.split('~')
+    const at = new Date(time!).toISOString()
+    after = id === undefined ? sql`ended_at < ${at}::timestamptz` : sql`(ended_at, id) < (${at}::timestamptz, ${Number(id)})`
+  }
+  const rows = await rowsOf<{
+    id: string | number
+    started_at: string | Date
+    ended_at: string | Date
+    listened_ms: string | number
+    start_position_ms: number | null
+    end_position_ms: number | null
+    source: ListenSource
+    episode_id: string
+    approximate: boolean
+  }>(
+    db,
+    sql`
+      with mine as (select *, ${listenDay(tz)} as day from episode_listens where ${mine}),
+      rows as (
+        select distinct on (day, episode_id)
+          id, started_at, ended_at, start_position_ms, end_position_ms, source, episode_id,
+          sum(listened_ms) over listens as listened_ms,
+          bool_or(source = 'estimate') over listens as approximate
+        from mine
+        window listens as (partition by day, episode_id)
+        order by day, episode_id, ended_at desc, id desc
+      )
+      select * from rows where ${after}
+      order by ended_at desc, id desc
+      limit ${limit} offset ${offset}`,
+  )
+  return rows.map((row) => ({
+    id: Number(row.id),
+    startedAt: new Date(row.started_at),
+    endedAt: new Date(row.ended_at),
+    listenedMs: Number(row.listened_ms),
+    startPositionMs: row.start_position_ms,
+    endPositionMs: row.end_position_ms,
+    source: row.source,
+    episodeId: row.episode_id,
+    approximate: row.approximate,
+  }))
+}
+
 const listListens = createRoute({
   method: 'get',
   path: '/history/listens',
@@ -45,7 +104,9 @@ const listListens = createRoute({
   description:
     'Episode listens, the most recently ended first. Pass `nextCursor` back as `before` for older ones, or `offset` ' +
     'for numbered pages (which also returns `total`), not both. `show` keeps only listens of that show, and ' +
-    '`since` / `until` only listens that ended in that stretch of time.',
+    '`since` / `until` only listens that ended in that stretch of time. With `tz`, each item is a row of History: ' +
+    "an episode's listens on one day in that zone, joined (the newest, with the time heard in all of them), and " +
+    'paging and `total` count rows.',
   security: signedIn,
   request: {
     query: z.object({
@@ -57,6 +118,10 @@ const listListens = createRoute({
       show: z.string().min(1).optional().openapi({ description: 'Only listens of this show (Spotify show id).' }),
       since: IsoDateTime.optional().openapi({ description: 'Only listens that ended at or after this time.' }),
       until: IsoDateTime.optional().openapi({ description: 'Only listens that ended strictly before this time.' }),
+      tz: timeZone.optional().openapi({
+        description: "Join each episode's listens per day in this IANA zone, as History shows them.",
+        example: 'Europe/Berlin',
+      }),
     }),
   },
   responses: {
@@ -64,7 +129,11 @@ const listListens = createRoute({
       z.object({
         items: z.array(ListenItem),
         nextCursor: z.string().nullable().openapi({ description: 'Where the next page starts; null on the last page.' }),
-        total: z.number().int().optional().openapi({ description: 'All listens matching the filters. With `offset` only.' }),
+        total: z
+          .number()
+          .int()
+          .optional()
+          .openapi({ description: 'All listens (rows, with `tz`) matching the filters. With `offset` only.' }),
       }),
       'A page of listens.',
     ),
@@ -176,7 +245,7 @@ export function listenRoutes(deps: AppDeps) {
 
     .openapi({ ...listListens, middleware: auth }, async (c) => {
       const userId = c.var.user.id
-      const { before, limit, offset, show, since, until } = c.req.valid('query')
+      const { before, limit, offset, show, since, until, tz } = c.req.valid('query')
       if (before !== undefined && offset !== undefined) {
         return c.json(invalidRequest({ issues: [{ path: ['offset'], message: 'Pass either before or offset, not both' }] }), 400)
       }
@@ -188,19 +257,32 @@ export function listenRoutes(deps: AppDeps) {
         since ? gte(episodeListens.endedAt, new Date(since)) : undefined,
         until ? lt(episodeListens.endedAt, new Date(until)) : undefined,
       )
-      const rows = await db
-        .select()
-        .from(episodeListens)
-        .where(and(mine, before ? olderThan(before) : undefined))
-        .orderBy(desc(episodeListens.endedAt), desc(episodeListens.id))
-        .limit(limit + 1)
-        .offset(offset ?? 0)
+      const rows = tz
+        ? await dayRows(db, mine!, tz, before, limit + 1, offset ?? 0)
+        : await db
+            .select()
+            .from(episodeListens)
+            .where(and(mine, before ? olderThan(before) : undefined))
+            .orderBy(desc(episodeListens.endedAt), desc(episodeListens.id))
+            .limit(limit + 1)
+            .offset(offset ?? 0)
       const page = rows.slice(0, limit)
       const summaries = await loadEpisodeSummaries(
         db,
         userId,
         page.map((row) => row.episodeId),
       )
+      const total = async () =>
+        tz
+          ? Number(
+              (
+                await rowsOf<{ n: string | number }>(
+                  db,
+                  sql`select count(*) as n from (select distinct ${listenDay(tz)}, episode_id from episode_listens where ${mine}) d`,
+                )
+              )[0]?.n ?? 0,
+            )
+          : ((await db.select({ n: count() }).from(episodeListens).where(mine))[0]?.n ?? 0)
       return c.json(
         {
           items: page.map((row) => ({
@@ -211,11 +293,12 @@ export function listenRoutes(deps: AppDeps) {
             startPositionMs: row.startPositionMs,
             endPositionMs: row.endPositionMs,
             source: row.source,
+            ...('approximate' in row && { approximate: row.approximate }),
             // episode_id is a foreign key, so every listen's episode is there.
             episode: summaries.get(row.episodeId)!,
           })),
           nextCursor: rows.length > limit ? listenCursor(page.at(-1)!) : null,
-          ...(offset !== undefined && { total: (await db.select({ n: count() }).from(episodeListens).where(mine))[0]?.n ?? 0 }),
+          ...(offset !== undefined && { total: await total() }),
         },
         200,
       )

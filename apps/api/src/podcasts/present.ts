@@ -45,6 +45,9 @@ export const ListenItem = z
     startPositionMs: z.number().int().nullable(),
     endPositionMs: z.number().int().nullable(),
     source: z.enum(schema.listenSource.enumValues),
+    approximate: z.boolean().optional().openapi({
+      description: "A day's row (with `tz`): whether any of the time heard is an estimate.",
+    }),
     episode: EpisodeSummary,
   })
   .openapi('ListenItem')

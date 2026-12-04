@@ -1,4 +1,5 @@
 import { schema } from '@replay-crate/db'
+import { eq, sql } from 'drizzle-orm'
 import { SpotifyApiError } from '@replay-crate/spotify'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createTestContext, episode } from '../testing.ts'
@@ -90,6 +91,28 @@ describe('episodes, shows and listens', () => {
       expect(ids.sort()).toEqual(['news', 'sequel', 'talk'])
       expect(rest.nextCursor).toBeNull()
       expect((await send('GET', '/history/listens?before=not-a-time')).status).toBe(400)
+    })
+
+    it("with a time zone, pages History's rows: one per episode per day", async () => {
+      // Paused and picked up again: two listens of the talk, then one of the news, the same day.
+      await listen(talk, 0, 4)
+      await listen(talk, 4 * MIN, 6)
+      await listen(news, 0, 2)
+      expect((await get('/history/listens?offset=0')).total).toBe(3)
+
+      const first = await get('/history/listens?tz=UTC&limit=1&offset=0')
+      expect(first).toMatchObject({ total: 2, items: [{ episode: { id: 'news' }, approximate: false }] })
+      const second = await get('/history/listens?tz=UTC&limit=1&offset=1')
+      expect(second.items).toMatchObject([{ episode: { id: 'talk' }, listenedMs: 10 * MIN }])
+
+      // By cursor too: the talk's two listens come as one row, after the news.
+      const byCursor = await get('/history/listens?tz=UTC&limit=1')
+      const rest = await get(`/history/listens?tz=UTC&limit=5&before=${encodeURIComponent(byCursor.nextCursor)}`)
+      expect(rest).toMatchObject({ items: [{ episode: { id: 'talk' }, listenedMs: 10 * MIN }], nextCursor: null })
+
+      // A day apart in the zone, they're two rows.
+      await ctx.db.update(schema.episodeListens).set({ endedAt: sql`ended_at - interval '1 day'` }).where(eq(schema.episodeListens.listenedMs, 4 * MIN))
+      expect((await get('/history/listens?tz=UTC&offset=0')).total).toBe(3)
     })
 
     it('offers the listened shows to filter by', async () => {
