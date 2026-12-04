@@ -124,6 +124,7 @@ function PlayerPage() {
                       onPlayHere={(deviceId) => controls.send({ kind: 'transfer', deviceId, play: playback?.isPlaying ?? true })}
                       onForget={(device) => forget.mutate(device)}
                       refusal={refusal}
+                      connecting={controls.connecting}
                     />
                     {forget.error && <InlineError error={forget.error} action="Removing the device" />}
                   </>

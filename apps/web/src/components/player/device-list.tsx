@@ -2,6 +2,7 @@ import { isApiError, type Device } from '@replay-crate/api-client'
 import { formatRelative } from '@replay-crate/core'
 import { Car, Laptop, MonitorSpeaker, MoreHorizontal, Smartphone, Speaker, Trash2, Tv, type LucideIcon } from 'lucide-react'
 import { describeError } from '../../lib/describe-error.ts'
+import { TRANSFER_TRIES, type Connecting } from '../../lib/use-player.ts'
 import { Button } from '../ui/button.tsx'
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from '../ui/menu.tsx'
 
@@ -20,6 +21,7 @@ export function DeviceList({
   onPlayHere,
   onForget,
   refusal,
+  connecting,
 }: {
   devices: Device[]
   /** Moves playback to a device; also how a device played on before is tried. */
@@ -27,6 +29,8 @@ export function DeviceList({
   onForget: (device: Device) => void
   /** Shown on the device's row rather than for the whole page. */
   refusal?: DeviceRefusal | null
+  /** Shown on the device's row while playback is being moved there. */
+  connecting?: Connecting | null
 }) {
   const available = devices.filter((device) => device.isAvailable)
   const before = devices.filter((device) => !device.isAvailable)
@@ -46,6 +50,7 @@ export function DeviceList({
                     {device.isActive ? 'Playing here' : device.type}
                     {device.supportsVolume && device.volumePercent !== null && ` · ${device.volumePercent}% volume`}
                   </p>
+                  {connecting && connecting.deviceId === device.id && <ConnectingMessage attempt={connecting.attempt} />}
                   {refusal && refusal.deviceId === device.id && <RefusalMessage device={device} error={refusal.error} />}
                 </div>
                 {!device.isActive && device.id && (
@@ -83,6 +88,7 @@ export function DeviceList({
                     <p className="text-xs text-muted-foreground">
                       {device.type} · Last used {formatRelative(new Date(device.lastSeenAt))}
                     </p>
+                    {connecting && connecting.deviceId === device.id && <ConnectingMessage attempt={connecting.attempt} />}
                     {refusal && refusal.deviceId === device.id && <RefusalMessage device={device} error={refusal.error} />}
                   </div>
                   {device.id && (
@@ -107,6 +113,14 @@ export function DeviceList({
         </section>
       )}
     </div>
+  )
+}
+
+function ConnectingMessage({ attempt }: { attempt: number }) {
+  return (
+    <p role="status" className="text-xs text-muted-foreground">
+      Trying to connect… try {attempt} of {TRANSFER_TRIES}
+    </p>
   )
 }
 

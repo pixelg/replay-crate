@@ -387,20 +387,6 @@ describe('player', () => {
       expect((await json(await get(''))).playback.device.id).toBe('phone')
     })
 
-    it('try a transfer again while a waking device is refused', async () => {
-      const asleep = new SpotifyApiError(404, 'Device not found')
-      ctx.spotify.transferPlayback.mockRejectedValueOnce(asleep)
-      expect((await send('PUT', '/device', { deviceId: 'phone', play: true })).status).toBe(204)
-      expect(ctx.spotify.transferPlayback).toHaveBeenCalledTimes(2)
-      expect(ctx.player.state.activeDeviceId).toBe('phone')
-    })
-
-    it('give up on a transfer to a device that stays unreachable', async () => {
-      const res = await send('PUT', '/device', { deviceId: 'gone' })
-      expect(res.status).toBe(404)
-      expect(ctx.spotify.transferPlayback).toHaveBeenCalledTimes(3)
-    })
-
     it('send a command to a named device', async () => {
       ctx.player.deactivate()
       expect((await send('PUT', '/play', { uris: ['spotify:track:a'], deviceId: 'phone' })).status).toBe(204)

@@ -398,9 +398,14 @@ export const PlayerTriesDevicePlayedOnBefore = meta.story({
     await expect(before.getByText('TV · Last used 2 days ago')).toBeVisible()
     await userEvent.click(before.getByRole('button', { name: 'Try here: Living Room TV' }))
     await waitFor(() => expect(playerRequests).toHaveBeenCalledWith('transfer', { deviceId: 'living-room', play: true }))
-    // Said on the TV's row, not as a failure of the whole player.
+    // It's tried three times, saying so, before the refusal is believed.
     const row = before.getByText('Living Room TV').closest('li')!
-    await expect(await within(row).findByRole('alert')).toHaveTextContent('Open Spotify on Living Room TV first.')
+    await expect(await within(row).findByRole('status')).toHaveTextContent('Trying to connect… try 1 of 3')
+    await waitFor(() => expect(within(row).getByRole('status')).toHaveTextContent('try 2 of 3'), { timeout: 3000 })
+    // Said on the TV's row, not as a failure of the whole player.
+    await expect(await within(row).findByRole('alert', {}, { timeout: 5000 })).toHaveTextContent('Open Spotify on Living Room TV first.')
+    await expect(within(row).queryByRole('status')).toBeNull()
+    await expect(playerRequests).toHaveBeenCalledTimes(3)
     await expect(main.queryByText(/^Player failed/)).toBeNull()
   },
 })

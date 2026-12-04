@@ -27,6 +27,16 @@ const PLAYBACK_KEY = playbackQueryOptions(api).queryKey
  */
 const SETTLE_MS = [600, 2_500] as const
 
+/**
+ * How long to wait before each further try at moving playback. A sleeping speaker (an Echo Dot,
+ * say) can wake on the first ask while Spotify still answers it "not found".
+ */
+const TRANSFER_RETRY_DELAYS_MS = [1_000, 2_000] as const
+export const TRANSFER_TRIES = TRANSFER_RETRY_DELAYS_MS.length + 1
+
+/** A move of playback on its way, and which try it's on (from 1). */
+export type Connecting = { deviceId: string; attempt: number }
+
 /** A refused command's message goes after this long, if playback hasn't moved on before then. */
 export const REFUSAL_SHOWN_MS = 10_000
 
@@ -135,9 +145,35 @@ export function usePlayerControls() {
   // What playback looked like when the last command was refused.
   const refusedIn = useRef<string | null>(null)
   const lateLook = useRef<{ timer?: ReturnType<typeof setTimeout>; kinds: Set<PlayerCommand['kind']> }>({ kinds: new Set() })
+  const [connecting, setConnecting] = useState<Connecting | null>(null)
+  // The last transfer asked for: picking another device ends the tries at the one before.
+  const latestTransfer = useRef<PlayerCommand | null>(null)
+
+  async function transfer(command: Extract<PlayerCommand, { kind: 'transfer' }>) {
+    latestTransfer.current = command
+    for (let attempt = 1; ; attempt++) {
+      setConnecting({ deviceId: command.deviceId, attempt })
+      try {
+        await sendPlayerCommand(api, command)
+        break
+      } catch (error) {
+        if (latestTransfer.current !== command) throw error
+        const delay = TRANSFER_RETRY_DELAYS_MS[attempt - 1]
+        const unreachable = isApiError(error) && (error.code === 'not_found' || error.code === 'no_active_device')
+        if (!unreachable || delay === undefined) {
+          setConnecting(null)
+          throw error
+        }
+        await new Promise((resolve) => setTimeout(resolve, delay))
+        if (latestTransfer.current !== command) throw error
+      }
+    }
+    if (latestTransfer.current === command) setConnecting(null)
+  }
+
   const mutation = useMutation({
     mutationKey: ['player', 'command'],
-    mutationFn: (command: PlayerCommand) => sendPlayerCommand(api, command),
+    mutationFn: (command: PlayerCommand) => (command.kind === 'transfer' ? transfer(command) : sendPlayerCommand(api, command)),
     onMutate: async (command) => {
       await queryClient.cancelQueries({ queryKey: PLAYBACK_KEY, exact: true })
       const previous = queryClient.getQueryData<Playback | null>(PLAYBACK_KEY)
@@ -189,6 +225,8 @@ export function usePlayerControls() {
 
   return {
     send: mutation.mutate,
+    /** The transfer being tried now, if any. */
+    connecting,
     error: mutation.error,
     /** The last command sent, which `error` belongs to. */
     command: mutation.variables,

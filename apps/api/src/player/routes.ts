@@ -17,7 +17,6 @@ import { playFromQueue } from './play-from-queue.ts'
 import { moveInUpNext, upNextInPlaylist } from './queue-moves.ts'
 import { PlaylistNotEditableError } from '../playlists/manage.ts'
 import { ITEM_URI, playItem, type PlayItemResult } from './play-item.ts'
-import { transferPlayback } from './transfer.ts'
 import { ListedDevice, Playback, Queue, lookupsFor, toItem, toListedDevice, toPlayback, toRememberedDevice } from './present.ts'
 
 /** Scopes the player needs; users who connected before it existed lack them. */
@@ -190,7 +189,7 @@ const transfer = command(
     deviceId: z.string().min(1),
     play: z.boolean().optional().openapi({ description: 'Start playing there; otherwise keep the current state.' }),
   }),
-  "A device that may still be waking is tried a few times. Spotify only reaches devices it lists now: one played on before (`isAvailable: false`) fails with not_found until it has Spotify open.",
+  "Spotify only reaches devices it lists now: one played on before (`isAvailable: false`) fails with not_found until it has Spotify open. A waking device can be refused the same way at first, so try again before giving up.",
 )
 
 /** Maps what Spotify's player can refuse to our error codes; null for anything else. */
@@ -365,7 +364,14 @@ export function playerRoutes(deps: AppDeps) {
       })
       .openapi({ ...transfer, middleware: auth }, async (c) => {
         const { deviceId: target, play: start } = c.req.valid('json')
-        const result = await withSpotify(c, (token) => transferPlayback(deps, token, target, { play: start }))
+        const result = await withSpotify(c, (token) => spotify.transferPlayback(token, target, { play: start }).catch((error: unknown) => {
+          // A waking speaker is refused like this too (the web app tries again): keep what Spotify said.
+          if (error instanceof SpotifyApiError && error.status === 404) {
+            console.warn(`[player] transfer to ${target} refused (${error.reason ?? 'no reason'}): ${error.message}`)
+          }
+          throw error
+        }),
+        )
         return result.response ?? c.body(null, 204)
       })
   )
