@@ -2347,6 +2347,27 @@ export interface components {
             waitingListens: number;
             /** @description Episodes still to look up on Spotify. */
             episodesToFetch: number;
+            /** @description Track and episode lookups that failed too often: retried from Background work. */
+            failedLookups: number;
+            /** @description null once nothing of the import is waiting on a lookup. */
+            estimate: {
+                /** @description Spotify lookups to make before this import's last one is done. */
+                lookups: number;
+                /**
+                 * Format: date-time
+                 * @description When they should be done, if the API keeps running.
+                 * @example 2026-09-21T12:00:00.000Z
+                 */
+                finishAt: string;
+                /**
+                 * Format: date-time
+                 * @description When Spotify lookups resume, if paused now.
+                 * @example 2026-09-21T12:00:00.000Z
+                 */
+                pausedUntil: string | null;
+                /** @description Spotify calls the job queue may make a day. */
+                perDay: number;
+            } | null;
             done: boolean;
         } | null;
         /** @description Null when no device is active. */

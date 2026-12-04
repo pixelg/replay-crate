@@ -2707,6 +2707,48 @@
             "type": "integer",
             "description": "Episodes still to look up on Spotify."
           },
+          "failedLookups": {
+            "type": "integer",
+            "description": "Track and episode lookups that failed too often: retried from Background work."
+          },
+          "estimate": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "lookups": {
+                "type": "integer",
+                "description": "Spotify lookups to make before this import's last one is done."
+              },
+              "finishAt": {
+                "type": "string",
+                "format": "date-time",
+                "example": "2026-09-21T12:00:00.000Z",
+                "description": "When they should be done, if the API keeps running."
+              },
+              "pausedUntil": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time",
+                "example": "2026-09-21T12:00:00.000Z",
+                "description": "When Spotify lookups resume, if paused now."
+              },
+              "perDay": {
+                "type": "integer",
+                "description": "Spotify calls the job queue may make a day."
+              }
+            },
+            "required": [
+              "lookups",
+              "finishAt",
+              "pausedUntil",
+              "perDay"
+            ],
+            "description": "null once nothing of the import is waiting on a lookup."
+          },
           "done": {
             "type": "boolean"
           }
@@ -2725,6 +2767,8 @@
           "listensUnavailable",
           "waitingListens",
           "episodesToFetch",
+          "failedLookups",
+          "estimate",
           "done"
         ],
         "description": "null if there has never been an import."

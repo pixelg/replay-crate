@@ -1,7 +1,8 @@
 import { schema } from '@replay-crate/db'
 import { SpotifyApiError } from '@replay-crate/spotify'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, ne } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { pauseSpotify } from '../jobs/budget.ts'
 import { runJobs } from '../jobs/queue.ts'
 import { createTestContext, play, track } from '../testing.ts'
 
@@ -10,6 +11,7 @@ const ORIGIN = 'http://127.0.0.1:5173'
 const KNOWN = 'Known0000000000000000A'
 const NEW = 'NewTrack00000000000000'
 const GONE = 'Gone000000000000000000'
+const HOUR = 60 * 60 * 1000
 
 describe('streaming history import', () => {
   let ctx: Awaited<ReturnType<typeof createTestContext>>
@@ -162,6 +164,43 @@ describe('streaming history import', () => {
       earliest: '2025-01-01T12:00:00.000Z',
       latest: '2025-01-02T12:00:00.000Z',
     })
+  })
+
+  it('estimates when the lookups ahead of its last one are done', async () => {
+    const now = ctx.deps.now!()
+    const later = (ms: number) => new Date(now.getTime() + ms)
+    await importPlays([{ ts: '2025-01-01T12:00:00Z', trackId: NEW }])
+    let status = (await json(await send('GET', '/api/v1/imports/latest'))).import
+    // One lookup, on a full budget: it goes at once.
+    expect(status).toMatchObject({
+      failedLookups: 0,
+      estimate: { lookups: 1, finishAt: later(300).toISOString(), pausedUntil: null, perDay: 2_500 },
+    })
+
+    await ctx.db.insert(schema.jobs).values([
+      // Runs first: other Spotify work goes before backfill, whenever it's due.
+      { kind: 'show', ref: 'someone:show', runAfter: later(HOUR) },
+      // An older backfill job goes first too; a later one goes after, so doesn't count.
+      { kind: 'artist', ref: 'older', runAfter: later(-HOUR) },
+      { kind: 'artist', ref: 'newer', runAfter: later(HOUR) },
+      // Other lanes and failed jobs never hold it up.
+      { kind: 'genres-lastfm', ref: 'someone' },
+      { kind: 'track', ref: 'Failed0000000000000000', userId: 'pixelg', failedAt: now },
+    ])
+    await pauseSpotify(ctx.db, later(HOUR), now)
+    status = (await json(await send('GET', '/api/v1/imports/latest'))).import
+    expect(status).toMatchObject({
+      tracksToFetch: 1,
+      failedLookups: 1,
+      estimate: { lookups: 3, finishAt: later(HOUR + 900).toISOString(), pausedUntil: later(HOUR).toISOString() },
+    })
+
+    // The pause over and the rest done, the import's lookup runs.
+    await ctx.db.delete(schema.jobs).where(ne(schema.jobs.kind, 'track'))
+    await ctx.db.delete(schema.callBudgets)
+    await runJobs(ctx.deps, { intervalMs: 0 })
+    status = (await json(await send('GET', '/api/v1/imports/latest'))).import
+    expect(status).toMatchObject({ done: true, estimate: null, failedLookups: 0 })
   })
 
   it('counts plays of tracks Spotify no longer has', async () => {

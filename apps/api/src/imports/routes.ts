@@ -120,6 +120,19 @@ const latest = createRoute({
             listensUnavailable: z.number().int().openapi({ description: 'Listens of episodes Spotify no longer has.' }),
             waitingListens: z.number().int().openapi({ description: "Listens still waiting for their episode's details." }),
             episodesToFetch: z.number().int().openapi({ description: 'Episodes still to look up on Spotify.' }),
+            failedLookups: z
+              .number()
+              .int()
+              .openapi({ description: 'Track and episode lookups that failed too often: retried from Background work.' }),
+            estimate: z
+              .object({
+                lookups: z.number().int().openapi({ description: "Spotify lookups to make before this import's last one is done." }),
+                finishAt: IsoDateTime.openapi({ description: 'When they should be done, if the API keeps running.' }),
+                pausedUntil: IsoDateTime.nullable().openapi({ description: 'When Spotify lookups resume, if paused now.' }),
+                perDay: z.number().int().openapi({ description: 'Spotify calls the job queue may make a day.' }),
+              })
+              .nullable()
+              .openapi({ description: 'null once nothing of the import is waiting on a lookup.' }),
             done: z.boolean(),
           })
           .nullable()
@@ -159,5 +172,7 @@ export function importRoutes(deps: AppDeps) {
       return c.json(await finishUpload(db, id, user.id, now()), 200)
     })
 
-    .openapi({ ...latest, middleware: auth }, async (c) => c.json({ import: await latestImport(db, c.var.user.id) }, 200))
+    .openapi({ ...latest, middleware: auth }, async (c) =>
+      c.json({ import: await latestImport(db, c.var.user.id, { budget: deps.jobBudget, now: now() }) }, 200),
+    )
 }

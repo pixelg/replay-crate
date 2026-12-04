@@ -4,7 +4,7 @@ import { HttpResponse } from 'msw'
 import { strToU8, zipSync } from 'fflate'
 import { expect, screen, waitFor, within } from 'storybook/test'
 import type { createAppRouter } from './router.ts'
-import { importDone, importInProgress, pixelg } from './test/fixtures.ts'
+import { hoursAgo, importDone, importInProgress, pixelg } from './test/fixtures.ts'
 import { defaultHandlers, http } from './test/handlers.ts'
 import { App } from './test/app-story.tsx'
 import { playerRequests, preloadRoutes } from './test/app-story-helpers.ts'
@@ -449,6 +449,55 @@ export const ImportInProgress = meta.story({
     const status = await canvas.findByRole('status', { name: 'Last import' })
     await expect(within(status).getByText('Looking up 2,904 tracks on Spotify')).toBeVisible()
     await expect(within(status).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '65')
+    // Noon on Wednesday, plus 26 hours.
+    await expect(within(status).getByText(/^About 26 hours left, done around Thu 2:00\sPM$/)).toBeVisible()
+    await expect(within(status).getByText('2,904 lookups at up to 2,500 a day, while Replay Crate is running.')).toBeVisible()
+    await expect(within(status).queryByText(/failed/)).toBeNull()
+  },
+})
+
+const importStatus = (status: ImportStatus) => http.get('/api/v1/imports/latest', ({ response }) => response(200).json({ import: status }))
+
+/** Spotify has the app paused: the estimate counts from when it resumes. */
+export const ImportPaused = meta.story({
+  args: { path: '/import' },
+  beforeEach({ msw }) {
+    msw.use(
+      importStatus({
+        ...importInProgress,
+        estimate: { lookups: 2_904, pausedUntil: hoursAgo(-(2 + 20 / 60)), finishAt: hoursAgo(-(2 + 20 / 60 + 48)), perDay: 2_500 },
+      }),
+    )
+  },
+  play: async ({ canvas }) => {
+    const status = await canvas.findByRole('status', { name: 'Last import' })
+    await expect(within(status).getByText(/^Spotify lookups are paused until 2:20\sPM, then about 2 days more$/)).toBeVisible()
+  },
+})
+
+export const ImportFinishingSoon = meta.story({
+  args: { path: '/import' },
+  beforeEach({ msw }) {
+    msw.use(importStatus({ ...importInProgress, estimate: { lookups: 120, pausedUntil: null, finishAt: hoursAgo(-0.25), perDay: 2_500 } }))
+  },
+  play: async ({ canvas }) => {
+    const status = await canvas.findByRole('status', { name: 'Last import' })
+    await expect(within(status).getByText('About 15 minutes left')).toBeVisible()
+  },
+})
+
+/** Lookups that gave up hold their plays back until they're retried on Background work. */
+export const ImportFailedLookups = meta.story({
+  args: { path: '/import' },
+  beforeEach({ msw }) {
+    msw.use(importStatus({ ...importInProgress, failedLookups: 12, estimate: { lookups: 3, pausedUntil: null, finishAt: hoursAgo(-1 / 3_600), perDay: 2_500 } }))
+  },
+  play: async ({ canvas, userEvent }) => {
+    const status = await canvas.findByRole('status', { name: 'Last import' })
+    await expect(within(status).getByText('Almost done')).toBeVisible()
+    await expect(within(status).getByText(/^12 lookups failed\./)).toBeVisible()
+    await userEvent.click(within(status).getByRole('link', { name: 'Retry on Background work' }))
+    await expect(await canvas.findByRole('heading', { name: 'Background work', level: 1 })).toBeVisible()
   },
 })
 

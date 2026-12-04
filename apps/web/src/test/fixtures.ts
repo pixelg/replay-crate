@@ -51,7 +51,7 @@ import { localDayKey } from '@replay-crate/core'
 
 export const pixelg: Me = { id: 'pixelg', displayName: 'Pixel G', imageUrl: null, needsReauth: false, missingScopes: [] }
 
-const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
+export const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString()
 
 // The clock starts at noon (clock.ts), so a few hours back is still today.
 const startOfDay = (daysAgo: number) => {
@@ -518,6 +518,9 @@ export const importInProgress: ImportStatus = {
   listensUnavailable: 0,
   waitingListens: 0,
   episodesToFetch: 0,
+  failedLookups: 0,
+  // 200 on hand, the rest at 2,500 a day.
+  estimate: { lookups: 2_904, finishAt: hoursAgo(-26), pausedUntil: null, perDay: 2_500 },
   done: false,
 }
 
@@ -526,6 +529,7 @@ export const importDone: ImportStatus = {
   unavailable: 37,
   waitingPlays: 0,
   tracksToFetch: 0,
+  estimate: null,
   done: true,
 }
 

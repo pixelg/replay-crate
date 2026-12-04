@@ -5,7 +5,7 @@ import { CircleCheck, LoaderCircle, TriangleAlert } from 'lucide-react'
 import { buttonClasses } from '@/components/ui/button-classes'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Progress, ProgressLabel, ProgressValue } from '@/components/ui/progress'
-import { count, monthFormat } from './format.ts'
+import { count, describeEta, monthFormat } from './format.ts'
 
 /** "1,200 plays and 40 podcast listens", leaving out either when there are none. */
 const playsAndListens = (plays: number, listens: number) =>
@@ -63,6 +63,23 @@ export function ImportStatus({ status }: { status: Status }) {
             </ProgressLabel>
             <ProgressValue />
           </Progress>
+          {status.estimate && (
+            <div className="mt-3 flex flex-col gap-0.5 text-sm">
+              <p className="font-medium">{describeEta(status.estimate)}</p>
+              <p className="text-muted-foreground">
+                {count(status.estimate.lookups, 'lookup')} at up to {status.estimate.perDay.toLocaleString()} a day, while Replay
+                Crate is running.
+              </p>
+            </div>
+          )}
+          {status.failedLookups > 0 && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              {count(status.failedLookups, 'lookup')} failed.{' '}
+              <Link to="/system" className="font-medium text-primary hover:underline">
+                Retry on Background work
+              </Link>
+            </p>
+          )}
         </CardContent>
       </Card>
     )

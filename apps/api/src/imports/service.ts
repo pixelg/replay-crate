@@ -1,8 +1,10 @@
 import { schema, type Db } from '@replay-crate/db'
 import type { ImportedPlay } from '@replay-crate/core'
 import { and, count, desc, eq, gte, isNull, lte, sql } from 'drizzle-orm'
+import type { CallBudget } from '../jobs/budget.ts'
 import { enqueue } from '../jobs/queue.ts'
 import { episodeJobRef } from '../podcasts/listens.ts'
+import { failedLookups, importEstimate } from './estimate.ts'
 import { promoteListens } from './listens.ts'
 
 const { importListens, importPlays, imports, jobs, syncGaps } = schema
@@ -162,8 +164,11 @@ export async function finishUpload(db: Db, importId: number, userId: string, now
   return { tracksToFetch: unknown.length, episodesToFetch: unknownEpisodes.length }
 }
 
-/** The user's most recent import with how much is still waiting on Spotify. */
-export async function latestImport(db: Db, userId: string) {
+/**
+ * The user's most recent import with how much is still waiting on Spotify, and when that should
+ * be done (`budget` is Spotify's for the job queue).
+ */
+export async function latestImport(db: Db, userId: string, { budget, now = new Date() }: { budget?: CallBudget; now?: Date } = {}) {
   const [row] = await db.select().from(imports).where(eq(imports.userId, userId)).orderBy(desc(imports.id)).limit(1)
   if (!row) return null
   const [waiting] = await db.select({ n: count() }).from(importPlays).where(eq(importPlays.importId, row.id))
@@ -171,11 +176,13 @@ export async function latestImport(db: Db, userId: string) {
   const [queued] = await db
     .select({ n: count() })
     .from(jobs)
-    .where(and(eq(jobs.userId, userId), eq(jobs.kind, 'track')))
+    .where(and(eq(jobs.userId, userId), eq(jobs.kind, 'track'), isNull(jobs.failedAt)))
   const [queuedEpisodes] = await db
     .select({ n: count() })
     .from(jobs)
-    .where(and(eq(jobs.userId, userId), eq(jobs.kind, 'episode')))
+    .where(and(eq(jobs.userId, userId), eq(jobs.kind, 'episode'), isNull(jobs.failedAt)))
+  const done = Boolean(row.uploadedAt) && (waiting?.n ?? 0) === 0 && (waitingListens?.n ?? 0) === 0
+  const estimate = row.uploadedAt && !done ? await importEstimate(db, userId, budget, now) : null
   return {
     id: row.id,
     playCount: row.playCount,
@@ -194,6 +201,14 @@ export async function latestImport(db: Db, userId: string) {
     waitingListens: waitingListens?.n ?? 0,
     /** Episodes still to look up on Spotify. */
     episodesToFetch: queuedEpisodes?.n ?? 0,
-    done: Boolean(row.uploadedAt) && (waiting?.n ?? 0) === 0 && (waitingListens?.n ?? 0) === 0,
+    /** Track and episode lookups that gave up: their plays and listens wait until they're retried. */
+    failedLookups: row.uploadedAt && !done ? await failedLookups(db, userId) : 0,
+    estimate: estimate && {
+      lookups: estimate.lookups,
+      finishAt: estimate.finishAt.toISOString(),
+      pausedUntil: estimate.pausedUntil?.toISOString() ?? null,
+      perDay: estimate.perDay,
+    },
+    done,
   }
 }

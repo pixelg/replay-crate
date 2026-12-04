@@ -124,6 +124,12 @@ function laneFilter(api: Api): SQL {
     : inArray(jobs.kind, kinds.filter((kind) => handlers[kind].api === api))
 }
 
+/** Matches the jobs `api`'s lane runs, for counting what's queued in it. */
+export const inLane = (api: Api): SQL => laneFilter(api)
+
+/** Matches the backfill kinds, which `claim()` takes after every other kind in their lane. */
+export const isBackfillKind = (): SQL => inArray(jobs.kind, backfillKinds)
+
 /** The lane a kind runs in: an unknown kind lands in Spotify's (see `laneFilter`). */
 export const laneOf = (kind: string): Api => handlers[kind as JobKind]?.api ?? 'spotify'
 
