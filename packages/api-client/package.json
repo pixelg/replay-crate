@@ -11,15 +11,15 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "hono": "^4.13.8"
+    "hono": "^4.13.23"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.103.1"
   },
   "devDependencies": {
     "@replay-crate/api": "workspace:*",
-    "@tanstack/react-query": "^5.103.1",
-    "typescript": "~6.0.2",
-    "vitest": "^4.1.11"
+    "@tanstack/react-query": "^5.108.4",
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.12"
   }
 }

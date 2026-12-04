@@ -10,3 +10,6 @@ peerDependencyRules:
   allowedVersions:
     # Declares typescript ^5 but generates fine under 6.
     openapi-typescript>typescript: '6'
+overrides:
+  # @opentelemetry/core wants <1.10.0; without this the workspace resolves two versions.
+  '@opentelemetry/api': ~1.9.1
