@@ -12,29 +12,39 @@ type TopTagsBody = { toptags?: { tag?: LastfmTag | LastfmTag[] } }
 
 /**
  * Last.fm's error codes (https://www.last.fm/api/errorcodes) as HTTP-style statuses: it answers
- * most errors with 200 and an `error` field.
+ * most errors with 200 and an `error` field. The job queue reads 404 and 400 as "nothing there"
+ * (the chain moves on to MusicBrainz), 403 as "stop calling Last.fm for a while", 429 as its
+ * Retry-After, and anything else as worth trying again, so only codes that are really about the
+ * request say 400.
  */
 function errorStatus(code: number): number {
   switch (code) {
     case 6: // not found (artist, track)
       return 404
+    case 2: // invalid service
+    case 3: // invalid method
+    case 5: // invalid format
+    case 7: // invalid resource
+      return 400
     case 29: // rate limit exceeded
       return 429
+    case 4: // authentication failed
     case 10: // invalid API key
     case 26: // suspended API key
       return 403
+    case 8: // operation failed: try again
     case 11: // service offline
     case 16: // temporary error
+    default: // one we don't know: retry (with backoff) rather than skip the artist
       return 503
-    default:
-      return 400
   }
 }
 
 /**
  * `artist.getTopTags`: the tags listeners gave an artist, strongest first. Looks the artist up by
  * name with Last.fm's autocorrect ("the beatles" finds The Beatles). Throws `MetadataApiError`
- * (404 when Last.fm doesn't know the artist, 429 when it asks us to slow down).
+ * (404 when Last.fm doesn't know the artist, 429 when it asks us to slow down, 403 for a bad
+ * or suspended key, 503 for a temporary failure).
  */
 export async function getArtistTopTags(artist: string, { apiKey, fetchFn = fetch }: LastfmOptions): Promise<LastfmTag[]> {
   const url = new URL(LASTFM_API_URL)

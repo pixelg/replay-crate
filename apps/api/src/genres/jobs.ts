@@ -1,6 +1,7 @@
 import { genreKey, pickGenres, type PickedGenre, type WeightedTag } from '@replay-crate/core'
 import { schema, type Db, type GenreSource } from '@replay-crate/db'
-import { and, count, eq, inArray, sql } from 'drizzle-orm'
+import { MetadataApiError } from '@replay-crate/metadata'
+import { count, eq, inArray, sql } from 'drizzle-orm'
 import type { AppDeps } from '../deps.ts'
 import { enqueue, type JobKind } from '../jobs/enqueue.ts'
 import type { Handler } from '../jobs/handler.ts'
@@ -85,6 +86,13 @@ async function foundMbid(deps: AppDeps, artistId: string, mbid: string): Promise
 /** Nowhere else to look: the artist is checked, with whatever genres it had. */
 const giveUp = (deps: AppDeps, artistId: string) => saveGenres(deps, artistId, [], 'musicbrainz')
 
+/**
+ * Failed tries before a step stops retrying (about eight and a half hours of backoff): the sweep
+ * counts failing jobs as waiting, so one that can never succeed mustn't hold a place forever. A
+ * step with nowhere else to go leaves the artist unchecked, for a later sweep to queue again.
+ */
+const GIVE_UP_AFTER = 10
+
 /** One job per step, keyed by the Spotify artist id. An artist deleted meanwhile ends its chain. */
 export const genreHandlers: Record<(typeof GENRE_KINDS)[number], Handler> = {
   'genres-lastfm': {
@@ -97,8 +105,9 @@ export const genreHandlers: Record<(typeof GENRE_KINDS)[number], Handler> = {
       const found = await saveTags(deps, id, await deps.lastfm.getArtistTopTags(artist.name), 'lastfm')
       if (!found) await next(deps, 'genres-mb-id', id)
     },
-    // Last.fm doesn't know the name.
+    // Last.fm doesn't know the name (or kept failing on it).
     gone: (deps, id) => next(deps, 'genres-mb-id', id),
+    giveUpAfter: GIVE_UP_AFTER,
   },
   'genres-mb-id': {
     api: 'musicbrainz',
@@ -110,6 +119,7 @@ export const genreHandlers: Record<(typeof GENRE_KINDS)[number], Handler> = {
       const mbid = await deps.musicbrainz.findArtistBySpotifyId(id)
       await (mbid ? foundMbid(deps, id, mbid) : next(deps, 'genres-mb-search', id))
     },
+    giveUpAfter: GIVE_UP_AFTER,
   },
   'genres-mb-search': {
     api: 'musicbrainz',
@@ -126,6 +136,7 @@ export const genreHandlers: Record<(typeof GENRE_KINDS)[number], Handler> = {
       const [mbid] = matches
       await (matches.size === 1 && mbid ? foundMbid(deps, id, mbid) : giveUp(deps, id))
     },
+    giveUpAfter: GIVE_UP_AFTER,
   },
   'genres-mb': {
     api: 'musicbrainz',
@@ -136,10 +147,13 @@ export const genreHandlers: Record<(typeof GENRE_KINDS)[number], Handler> = {
       if (!found) await giveUp(deps, id)
     },
     // The MusicBrainz artist was merged away or deleted: forget it, so a refresh looks again.
-    gone: async (deps, id) => {
+    // After too many failed tries, it keeps its id and is left unchecked, for a later sweep.
+    gone: async (deps, id, error) => {
+      if (!(error instanceof MetadataApiError && (error.status === 404 || error.status === 400))) return
       await deps.db.update(artists).set({ mbid: null }).where(eq(artists.id, id))
       await giveUp(deps, id)
     },
+    giveUpAfter: GIVE_UP_AFTER,
   },
 }
 
@@ -158,10 +172,9 @@ export async function enqueueGenreLookups(deps: AppDeps): Promise<number> {
   const { db } = deps
   if (!deps.musicbrainz && !deps.lastfm) return 0
   const now = deps.now?.() ?? new Date()
-  const [waiting] = await db
-    .select({ n: count() })
-    .from(jobs)
-    .where(and(inArray(jobs.kind, [...GENRE_KINDS]), eq(jobs.attempts, 0)))
+  // Every genre job counts, failing ones too: while an API is down (or its key is bad), lookups
+  // back off instead of each round queueing a fresh batch to fail.
+  const [waiting] = await db.select({ n: count() }).from(jobs).where(inArray(jobs.kind, [...GENRE_KINDS]))
   if ((waiting?.n ?? 0) >= LOW_WATER) return 0
 
   const kind: JobKind = deps.lastfm ? 'genres-lastfm' : 'genres-mb-id'
