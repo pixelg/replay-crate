@@ -143,6 +143,29 @@ describe('playlist management', () => {
       expect(await unsent('road')).toBeNull()
     })
 
+    it("marks a move Spotify won't let the user make, instead of retrying it forever", async () => {
+      ctx.spotify.reorderPlaylistItems.mockRejectedValueOnce(new SpotifyApiError(403, 'not a collaborator'))
+      await send('PUT', '/api/v1/playlists/road/items/move', { from: 0, to: 3 })
+      expect(await runSpotifyJobs()).toMatchObject({ done: 1, retrying: 0 })
+      expect(await unsent('road')).toMatchObject({ moves: 1, failed: true, error: expect.stringContaining("won't let you change") })
+
+      // Retry and Spotify's order both still work.
+      expect((await send('DELETE', '/api/v1/playlists/road/moves')).status).toBe(200)
+      expect(await storedOrder('road')).toEqual(['a', 'b', 'c', 'd'])
+    })
+
+    it('gives up on a move after several failed tries, and leaves it to the user', async () => {
+      ctx.spotify.reorderPlaylistItems.mockRejectedValue(new SpotifyApiError(502, 'bad gateway'))
+      await send('PUT', '/api/v1/playlists/road/items/move', { from: 0, to: 3 })
+      for (let i = 0; i < 7; i++) {
+        expect(await runSpotifyJobs()).toMatchObject({ retrying: 1 })
+        expect(await unsent('road')).toMatchObject({ failed: false })
+        ctx.advance(7 * 60 * 60 * 1000)
+      }
+      expect(await runSpotifyJobs()).toMatchObject({ dropped: 1 })
+      expect(await unsent('road')).toMatchObject({ moves: 1, failed: true, error: expect.stringContaining('several tries') })
+    })
+
     it("goes back to Spotify's order", async () => {
       ctx.spotify.reorderPlaylistItems.mockRejectedValueOnce(new SpotifyApiError(400, 'snapshot mismatch'))
       await send('PUT', '/api/v1/playlists/road/items/move', { from: 0, to: 3 })

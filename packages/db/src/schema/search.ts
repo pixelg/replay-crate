@@ -28,6 +28,25 @@ export const searchOutbox = pgTable(
 )
 
 /**
+ * Outbox rows an indexer has taken and is rebuilding. Claiming moves rows here from
+ * `search_outbox` in one statement, so a change landing mid-rebuild still inserts a fresh outbox
+ * row, and a process that dies mid-batch leaves its rows here, where the next drain puts them
+ * back once `claimed_until` has passed.
+ */
+export const searchOutboxClaims = pgTable(
+  'search_outbox_claims',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    userId: text('user_id'),
+    kind: text('kind').notNull(),
+    ref: text('ref').notNull(),
+    attempts: integer('attempts').notNull(),
+    claimedUntil: timestamp('claimed_until', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('search_outbox_claims_until_idx').on(t.claimedUntil)],
+)
+
+/**
  * The Postgres search index: one document per thing in a user's library, denormalised with
  * the user's play counts and ratings for ranking. Used when Elasticsearch isn't configured.
  * `search_text` is the folded (lowercase, unaccented) text that trigram matching runs on.

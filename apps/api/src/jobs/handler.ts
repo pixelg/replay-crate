@@ -17,6 +17,11 @@ export type Handler = {
   backfill?: true
   /** Does the work; makes exactly one call to `api`. */
   run: (deps: AppDeps, ref: string, ctx: JobContext) => Promise<void>
-  /** The API doesn't have the thing (404/400); clean up anything waiting on it. */
-  gone?: (deps: AppDeps, ref: string) => Promise<void>
+  /**
+   * The API doesn't have the thing (404/400), or the job failed `giveUpAfter` times; clean up
+   * anything waiting on it. `error` is what the last try threw.
+   */
+  gone?: (deps: AppDeps, ref: string, error: unknown) => Promise<void>
+  /** Stop retrying after this many failed tries and treat the job as gone (default: retry forever). */
+  giveUpAfter?: number
 }

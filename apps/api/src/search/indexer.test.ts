@@ -145,6 +145,37 @@ describe('search indexing', () => {
     expect(retrying.every((row) => row.attempts === 1 && row.runAfter > new Date())).toBe(true)
   })
 
+  it('keeps a batch claimed while indexing, and only lets go once it is written', async () => {
+    await syncPlays(play(brass, '2026-09-21T09:00:00.000Z'))
+    const waiting = (await ctx.db.select().from(schema.searchOutbox)).length
+    const upsert = ctx.deps.search.upsert.bind(ctx.deps.search)
+    let claimedMidway = 0
+    vi.spyOn(ctx.deps.search, 'upsert').mockImplementation(async (docs) => {
+      claimedMidway = (await ctx.db.select().from(schema.searchOutboxClaims)).length
+      return upsert(docs)
+    })
+
+    await drainSearchOutbox(ctx.deps)
+    expect(claimedMidway).toBe(waiting)
+    expect(await ctx.db.select().from(schema.searchOutboxClaims)).toEqual([])
+  })
+
+  it("puts back a batch whose indexer died, once its claim runs out", async () => {
+    await syncPlays(play(brass, '2026-09-21T09:00:00.000Z'))
+    // What a process killed mid-batch leaves: its claims, and an empty outbox.
+    const rows = await ctx.db.delete(schema.searchOutbox).returning()
+    await ctx.db.insert(schema.searchOutboxClaims).values(
+      rows.map(({ userId, kind, ref, attempts }) => ({ userId, kind, ref, attempts, claimedUntil: new Date(Date.now() + 60_000) })),
+    )
+    await ctx.indexSearch()
+    expect(await search('brass')).toEqual([]) // still claimed
+
+    await ctx.db.update(schema.searchOutboxClaims).set({ claimedUntil: new Date(Date.now() - 1_000) })
+    await ctx.indexSearch()
+    expect(await search('brass', '&types=track')).toEqual(['track:brass (1)'])
+    expect(await ctx.db.select().from(schema.searchOutboxClaims)).toEqual([])
+  })
+
   it('rebuilds everything on request', async () => {
     await syncPlays(play(brass, '2026-09-21T09:00:00.000Z'))
     await ctx.indexSearch()

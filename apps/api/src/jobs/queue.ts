@@ -44,6 +44,8 @@ const handlers: Record<JobKind, Handler> = {
       if ((await sendOldestMove(deps, userId, playlistId, await accessToken())) === 'busy') throw new Error('Another sender has this move')
     },
     gone: refuseMoves,
+    // About four hours of backoff (longer while the user needs to reconnect): then it waits on the user.
+    giveUpAfter: 8,
   },
   /** Fetch an artist for its image (artists in plays come without one). */
   artist: {
@@ -226,7 +228,11 @@ export async function runJobs(
       } catch (error) {
         const apiError = error instanceof SpotifyApiError || error instanceof MetadataApiError ? error : null
         if (apiError && (apiError.status === 404 || apiError.status === 400)) {
-          await handler?.gone?.(deps, job.ref)
+          await handler?.gone?.(deps, job.ref, error)
+          await db.delete(jobs).where(eq(jobs.id, job.id))
+          result.dropped++
+        } else if (apiError?.status !== 429 && handler?.giveUpAfter && job.attempts + 1 >= handler.giveUpAfter) {
+          await handler.gone?.(deps, job.ref, error)
           await db.delete(jobs).where(eq(jobs.id, job.id))
           result.dropped++
         } else if (apiError?.status === 429) {

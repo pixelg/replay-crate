@@ -1,4 +1,5 @@
 import { schema, type Db } from '@replay-crate/db'
+import { SpotifyApiError } from '@replay-crate/spotify'
 import { and, asc, count, eq, isNotNull, isNull, lt, max, or, sql, type SQL } from 'drizzle-orm'
 import type { AppDeps } from '../deps.ts'
 import { enqueue } from '../jobs/enqueue.ts'
@@ -100,6 +101,13 @@ export async function sendOldestMove(deps: AppDeps, userId: string, playlistId: 
     }))
   } catch (error) {
     await db.update(playlistEdits).set({ sendingUntil: null }).where(eq(playlistEdits.id, edit.id))
+    // Not allowed to change it (no longer a collaborator, say): asking again won't help, so it and
+    // the moves after it wait on the user. Without this the job would retry forever, and the
+    // playlist would never be read from Spotify again.
+    if (error instanceof SpotifyApiError && error.status === 403) {
+      await markRefused(deps, userId, playlistId, FORBIDDEN)
+      return 'blocked'
+    }
     throw error
   }
   await db.delete(playlistEdits).where(eq(playlistEdits.id, edit.id))
@@ -144,12 +152,24 @@ export async function sendPendingMoves(
   }
 }
 
-/** Spotify refused a move (the playlist changed there, most likely): it and the ones after wait on the user. */
-export async function refuseMoves(deps: AppDeps, ref: string): Promise<void> {
+const CHANGED = 'Spotify refused the move. The playlist may have changed in Spotify.'
+const FORBIDDEN = "Spotify won't let you change this playlist. You may no longer be able to edit it."
+const UNREACHABLE = "Spotify didn't take the move after several tries."
+
+/**
+ * Spotify refused a move (the playlist changed there, most likely), or the job gave up on it: it
+ * and the ones after wait on the user.
+ */
+export async function refuseMoves(deps: AppDeps, ref: string, error?: unknown): Promise<void> {
   const { userId, playlistId } = parseEditJobRef(ref)
+  const status = error instanceof SpotifyApiError ? error.status : undefined
+  await markRefused(deps, userId, playlistId, status === 400 || status === 404 ? CHANGED : status === 403 ? FORBIDDEN : UNREACHABLE)
+}
+
+async function markRefused(deps: AppDeps, userId: string, playlistId: string, error: string): Promise<void> {
   await deps.db
     .update(playlistEdits)
-    .set({ failedAt: deps.now?.() ?? new Date(), error: 'Spotify refused the move. The playlist may have changed in Spotify.' })
+    .set({ failedAt: deps.now?.() ?? new Date(), error })
     .where(and(eq(playlistEdits.userId, userId), eq(playlistEdits.playlistId, playlistId), isNull(playlistEdits.failedAt)))
 }
 

@@ -38,8 +38,7 @@ export async function addListens(db: Db, importId: number, userId: string, liste
 
 /**
  * Moves staged listens whose episode is in the catalog into `episode_listens` (optionally only
- * for `episodeIds`), skipping any that overlap a listen already recorded, then clears them from
- * staging. Imported listens are the real thing an `estimate` guessed at: one of the same episode
+ * for `episodeIds`), skipping any that overlap a listen already recorded. Imported listens are the real thing an `estimate` guessed at: one of the same episode
  * ending inside an estimate's window replaces it. Safe to run repeatedly: a listen imported twice
  * starts at the same moment.
  */
@@ -64,24 +63,26 @@ export async function promoteListens(db: Db, episodeIds?: string[]): Promise<voi
           and il.ended_at between el.started_at - ${overlap} and el.ended_at + ${overlap}
       )
   `)
+  // One statement, so the listens inserted are exactly the ones taken out of staging: a listen
+  // staged while this runs stays staged for the next run.
   await db.execute(sql`
+    with moved as (
+      delete from import_listens il
+      where exists (select 1 from episodes e where e.id = il.episode_id) ${onlyEpisodes}
+      returning il.user_id, il.episode_id, il.ended_at, il.ms_played
+    )
     insert into episode_listens (user_id, episode_id, started_at, ended_at, last_seen_at, listened_ms, source)
-    select il.user_id, il.episode_id, il.ended_at - il.ms_played * interval '1 millisecond', il.ended_at, il.ended_at, il.ms_played, 'import'
-    from import_listens il
-    where exists (select 1 from episodes e where e.id = il.episode_id) ${onlyEpisodes}
-      and not exists (
-        select 1 from episode_listens el
-        where el.user_id = il.user_id
-          and el.episode_id = il.episode_id
-          and el.source <> 'estimate'
-          and el.started_at <= il.ended_at + ${overlap}
-          and el.ended_at >= il.ended_at - il.ms_played * interval '1 millisecond' - ${overlap}
-      )
+    select m.user_id, m.episode_id, m.ended_at - m.ms_played * interval '1 millisecond', m.ended_at, m.ended_at, m.ms_played, 'import'
+    from moved m
+    where not exists (
+      select 1 from episode_listens el
+      where el.user_id = m.user_id
+        and el.episode_id = m.episode_id
+        and el.source <> 'estimate'
+        and el.started_at <= m.ended_at + ${overlap}
+        and el.ended_at >= m.ended_at - m.ms_played * interval '1 millisecond' - ${overlap}
+    )
     on conflict (user_id, episode_id, started_at) do nothing
-  `)
-  await db.execute(sql`
-    delete from import_listens il
-    where exists (select 1 from episodes e where e.id = il.episode_id) ${onlyEpisodes}
   `)
 }
 
