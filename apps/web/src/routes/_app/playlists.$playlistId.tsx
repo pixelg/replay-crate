@@ -92,6 +92,7 @@ function PlaylistPage() {
   const playlistUri = `spotify:playlist:${playlist.id}`
   // Moves step between the tracks on screen (the playlist's own order), past any episodes.
   const trackPositions = items.map((item) => item.position)
+  const trackCopies = useMemo(() => countCopies(items.map((item) => item.track.id)), [items])
   const counts = (mode === 'podcasts' ? [count(data.episodes.length, 'episode'), items.length > 0 && count(items.length, 'track')] : [count(items.length, 'track'), data.episodes.length > 0 && count(data.episodes.length, 'episode')]).filter(Boolean).join(' and ')
 
   const sorted = useMemo(() => {
@@ -166,6 +167,7 @@ function PlaylistPage() {
                       playlist={playlist}
                       moves={moveTargets(trackPositions, trackPositions.indexOf(item.position))}
                       canReorder={sort === 'order'}
+                      copies={trackCopies.get(item.track.id)}
                       disabled={edit.isPending}
                       onMove={(to) => edit.mutate({ kind: 'move', playlistId, from: item.position, to })}
                       onRemove={() => edit.mutate({ kind: 'remove', playlistId, trackIds: [item.track.id] })}
@@ -193,6 +195,7 @@ function PlaylistEpisodes({ data }: { data: PlaylistDetail }) {
   const edit = usePlaylistEdit()
   const playingEpisodeId = usePlayingEpisodeId()
   const positions = episodes.map((item) => item.position)
+  const copies = countCopies(episodes.map((item) => item.episode.id))
   if (!episodes.length) {
     return (
       <EmptyState icon={Podcast} title="No episodes in this playlist">
@@ -226,6 +229,7 @@ function PlaylistEpisodes({ data }: { data: PlaylistDetail }) {
                   playlistName={playlist.name}
                   moves={moveTargets(positions, positions.indexOf(item.position))}
                   canReorder
+                  copies={copies.get(item.episode.id)}
                   disabled={edit.isPending}
                   onMove={(to) => edit.mutate({ kind: 'move', playlistId: playlist.id, from: item.position, to })}
                   onRemove={() => edit.mutate({ kind: 'remove-episodes', playlistId: playlist.id, episodeIds: [item.episode.id] })}
@@ -296,6 +300,13 @@ function useOpenAtTrack(
     return () => clearTimeout(timer)
   }, [marked, page])
   return marked
+}
+
+/** How many times each id appears: a playlist can hold a track or episode more than once, and removing it takes every copy. */
+function countCopies(ids: string[]) {
+  const copies = new Map<string, number>()
+  for (const id of ids) copies.set(id, (copies.get(id) ?? 0) + 1)
+  return copies
 }
 
 /** "1 track", "12 episodes". */

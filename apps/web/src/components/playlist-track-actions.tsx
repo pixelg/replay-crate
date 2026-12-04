@@ -12,6 +12,7 @@ export function PlaylistTrackActions({
   playlist,
   moves,
   canReorder,
+  copies = 1,
   disabled,
   onMove,
   onRemove,
@@ -21,6 +22,8 @@ export function PlaylistTrackActions({
   moves: MoveTargets
   /** Moving only makes sense while the list shows the playlist's own order. */
   canReorder: boolean
+  /** How many times the playlist holds this track: Spotify removes them all at once. */
+  copies?: number
   disabled?: boolean
   onMove: (to: number) => void
   onRemove: () => void
@@ -33,9 +36,9 @@ export function PlaylistTrackActions({
         context={{ type: 'playlist', uri: `spotify:playlist:${playlist.id}`, name: playlist.name, imageUrl: null }}
         disabled={disabled}
       >
-        <PlaylistItems moves={moves} canReorder={canReorder} onMove={onMove} onRemove={() => setConfirming(true)} />
+        <PlaylistItems moves={moves} canReorder={canReorder} copies={copies} onMove={onMove} onRemove={() => setConfirming(true)} />
       </TrackActions>
-      <RemoveDialog open={confirming} onOpenChange={setConfirming} name={track.name} playlistName={playlist.name} onRemove={onRemove} />
+      <RemoveDialog open={confirming} onOpenChange={setConfirming} name={track.name} playlistName={playlist.name} copies={copies} onRemove={onRemove} />
     </>
   )
 }
@@ -46,6 +49,7 @@ export function PlaylistEpisodeActions({
   playlistName,
   moves,
   canReorder,
+  copies = 1,
   disabled,
   onMove,
   onRemove,
@@ -54,6 +58,8 @@ export function PlaylistEpisodeActions({
   playlistName: string
   moves: MoveTargets
   canReorder: boolean
+  /** How many times the playlist holds this episode: Spotify removes them all at once. */
+  copies?: number
   disabled?: boolean
   onMove: (to: number) => void
   onRemove: () => void
@@ -74,10 +80,10 @@ export function PlaylistEpisodeActions({
             <ListEnd aria-hidden className="size-4 text-muted-foreground" /> Add to queue
           </MenuItem>
           <MenuSeparator />
-          <PlaylistItems moves={moves} canReorder={canReorder} onMove={onMove} onRemove={() => setConfirming(true)} />
+          <PlaylistItems moves={moves} canReorder={canReorder} copies={copies} onMove={onMove} onRemove={() => setConfirming(true)} />
         </MenuContent>
       </MenuRoot>
-      <RemoveDialog open={confirming} onOpenChange={setConfirming} name={episode.name} playlistName={playlistName} onRemove={onRemove} />
+      <RemoveDialog open={confirming} onOpenChange={setConfirming} name={episode.name} playlistName={playlistName} copies={copies} onRemove={onRemove} />
     </>
   )
 }
@@ -85,11 +91,13 @@ export function PlaylistEpisodeActions({
 function PlaylistItems({
   moves,
   canReorder,
+  copies,
   onMove,
   onRemove,
 }: {
   moves: MoveTargets
   canReorder: boolean
+  copies: number
   onMove: (to: number) => void
   onRemove: () => void
 }): ReactNode {
@@ -110,36 +118,46 @@ function PlaylistItems({
         </>
       )}
       <MenuItem onClick={onRemove}>
-        <Trash2 aria-hidden className="size-4 text-muted-foreground" /> Remove from playlist…
+        <Trash2 aria-hidden className="size-4 text-muted-foreground" /> {copies > 1 ? `Remove all ${copies} copies…` : 'Remove from playlist…'}
       </MenuItem>
     </>
   )
 }
 
+/** Spotify removes a track or episode by what it is, not where it is: every copy goes at once, so say so. */
 function RemoveDialog({
   open,
   onOpenChange,
   name,
   playlistName,
+  copies,
   onRemove,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   name: string
   playlistName: string
+  copies: number
   onRemove: () => void
 }) {
+  const all = copies > 1
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Remove from playlist?"
+      title={all ? `Remove all ${copies} copies?` : 'Remove from playlist?'}
       description={
-        <>
-          “{name}” will be removed from “{playlistName}” on Spotify, including any duplicates of it in the playlist.
-        </>
+        all ? (
+          <>
+            “{playlistName}” holds “{name}” {copies} times. Spotify can only remove them all at once, so every copy will go.
+          </>
+        ) : (
+          <>
+            “{name}” will be removed from “{playlistName}” on Spotify.
+          </>
+        )
       }
-      confirmLabel="Remove"
+      confirmLabel={all ? `Remove all ${copies}` : 'Remove'}
       onConfirm={onRemove}
     />
   )
