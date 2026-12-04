@@ -56,8 +56,10 @@ export async function addPlays(db: Db, importId: number, userId: string, plays: 
 
 /**
  * Moves staged plays whose track is in the catalog into `plays` (optionally only for
- * `trackIds`), skipping any already recorded within DUPLICATE_WINDOW, then clears them
- * from staging. Safe to run repeatedly.
+ * `trackIds`), skipping any already recorded within DUPLICATE_WINDOW. Safe to run repeatedly.
+ *
+ * One statement: the rows inserted are exactly the rows taken out of staging, so a play staged
+ * while this runs (an upload, or another track job) stays staged for the next run.
  */
 export async function promote(db: Db, trackIds?: string[]): Promise<void> {
   if (trackIds && !trackIds.length) return
@@ -69,23 +71,23 @@ export async function promote(db: Db, trackIds?: string[]): Promise<void> {
     : sql``
 
   await db.execute(sql`
+    with moved as (
+      delete from import_plays ip
+      where exists (select 1 from tracks t where t.id = ip.track_id) ${onlyTracks}
+      returning ip.user_id, ip.track_id, ip.played_at, ip.ms_played
+    )
     insert into plays (user_id, track_id, played_at, ms_played, source)
-    select ip.user_id, ip.track_id, ip.played_at, ip.ms_played, 'import'
-    from import_plays ip
-    where exists (select 1 from tracks t where t.id = ip.track_id) ${onlyTracks}
-      -- A copy of a recording lands on its canonical track (a trigger), so compare recordings.
-      and not exists (
-        select 1 from plays p
-        where p.user_id = ip.user_id
-          and p.track_id = track_recording(ip.track_id)
-          and p.played_at between ip.played_at - interval '${sql.raw(DUPLICATE_WINDOW)}'
-                              and ip.played_at + interval '${sql.raw(DUPLICATE_WINDOW)}'
-      )
+    select m.user_id, m.track_id, m.played_at, m.ms_played, 'import'
+    from moved m
+    -- A copy of a recording lands on its canonical track (a trigger), so compare recordings.
+    where not exists (
+      select 1 from plays p
+      where p.user_id = m.user_id
+        and p.track_id = track_recording(m.track_id)
+        and p.played_at between m.played_at - interval '${sql.raw(DUPLICATE_WINDOW)}'
+                            and m.played_at + interval '${sql.raw(DUPLICATE_WINDOW)}'
+    )
     on conflict (user_id, played_at) do nothing
-  `)
-  await db.execute(sql`
-    delete from import_plays ip
-    where exists (select 1 from tracks t where t.id = ip.track_id) ${onlyTracks}
   `)
 }
 
