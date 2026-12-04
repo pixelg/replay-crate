@@ -1,3 +1,4 @@
+import { schema } from '@replay-crate/db'
 import { SpotifyApiError } from '@replay-crate/spotify'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createTestContext, episode } from '../testing.ts'
@@ -76,6 +77,19 @@ describe('episodes, shows and listens', () => {
       const since = new Date(ctx.deps.now!().getTime() - 40 * MIN).toISOString()
       expect((await get(`/history/listens?since=${since}`)).items.map((item: { episode: { id: string } }) => item.episode.id)).toEqual(['news'])
       expect((await send('GET', '/history/listens?offset=0&before=2026-01-01T00:00:00.000Z')).status).toBe(400)
+    })
+
+    it("pages past listens that ended at the same moment (estimates from one show refresh)", async () => {
+      await listen(talk, 0, 2)
+      await listen(sequel, 0, 2)
+      await listen(news, 0, 2)
+      await ctx.db.update(schema.episodeListens).set({ endedAt: new Date('2026-09-21T12:00:00.000Z') })
+      const first = await get('/history/listens?limit=2')
+      const rest = await get(`/history/listens?limit=2&before=${encodeURIComponent(first.nextCursor)}`)
+      const ids = [...first.items, ...rest.items].map((item: { episode: { id: string } }) => item.episode.id)
+      expect(ids.sort()).toEqual(['news', 'sequel', 'talk'])
+      expect(rest.nextCursor).toBeNull()
+      expect((await send('GET', '/history/listens?before=not-a-time')).status).toBe(400)
     })
 
     it('offers the listened shows to filter by', async () => {

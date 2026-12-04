@@ -5050,12 +5050,12 @@
           {
             "schema": {
               "type": "string",
-              "format": "date-time",
-              "example": "2026-09-21T12:00:00.000Z",
-              "description": "Only listens that ended strictly before this."
+              "pattern": "^[^~]+(~\\d+)?$",
+              "example": "2026-09-21T12:00:00.000Z~1234",
+              "description": "A `nextCursor`, for the listens after it; or a time, for listens that ended strictly before it."
             },
             "required": false,
-            "description": "Only listens that ended strictly before this.",
+            "description": "A `nextCursor`, for the listens after it; or a time, for listens that ended strictly before it.",
             "name": "before",
             "in": "query"
           },
@@ -5139,8 +5139,6 @@
                         "string",
                         "null"
                       ],
-                      "format": "date-time",
-                      "example": "2026-09-21T12:00:00.000Z",
                       "description": "Where the next page starts; null on the last page."
                     },
                     "total": {
