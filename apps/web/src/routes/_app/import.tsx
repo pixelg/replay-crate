@@ -1,7 +1,7 @@
 import { latestImportQueryOptions, uploadImport } from '@replay-crate/api-client'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { ImportDropZone } from '@/components/import/import-drop-zone'
 import { ImportStatus } from '@/components/import/import-status'
 import { ImportSummary } from '@/components/import/import-summary'
@@ -11,6 +11,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { api } from '@/lib/api'
 import { describeError } from '@/lib/describe-error'
 import { readStreamingHistory, StreamingHistoryError, type StreamingHistory } from '@/lib/read-streaming-history'
+import { invalidatePlayCounts } from '@/lib/use-sync'
 
 export const Route = createFileRoute('/_app/import')({
   loader: ({ context }) => context.queryClient.ensureQueryData(latestImportQueryOptions(api)),
@@ -26,6 +27,24 @@ function ImportPage() {
   const [reading, setReading] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [sent, setSent] = useState<number>()
+
+  // The rest of an import lands as its tracks and episodes are looked up, after the upload; once
+  // the one seen running is done, what its plays and listens change is out of date.
+  const running = useRef<number | null>(null)
+  useEffect(() => {
+    if (!latest) return
+    if (!latest.done) running.current = latest.id
+    else if (running.current === latest.id) {
+      running.current = null
+      void Promise.all([
+        invalidatePlayCounts(queryClient),
+        queryClient.invalidateQueries({ queryKey: ['plays'] }),
+        queryClient.invalidateQueries({ queryKey: ['gaps'] }),
+        queryClient.invalidateQueries({ queryKey: ['listens'] }),
+        queryClient.invalidateQueries({ queryKey: ['episodes'] }),
+      ])
+    }
+  }, [latest, queryClient])
 
   async function choose(files: File[]) {
     setReading(true)

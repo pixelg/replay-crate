@@ -1,7 +1,7 @@
 import preview from '#storybook/preview'
 import { HttpResponse } from 'msw'
 import { expect, screen, waitFor, within } from 'storybook/test'
-import { gaps, manyPlays, pausedPlayback, playback, plays, playsPage, queue } from './test/fixtures.ts'
+import { gaps, manyPlays, onThisDay, pausedPlayback, playback, plays, playsPage, queue } from './test/fixtures.ts'
 import { defaultHandlers, http, pageBy } from './test/handlers.ts'
 import { App } from './test/app-story.tsx'
 import { playerRequests, preloadRoutes, recordPlayerCommands, rowNames } from './test/app-story-helpers.ts'
@@ -103,6 +103,32 @@ export const HistoryShowsTheTrackThatJustEnded = meta.story({
     await userEvent.click(canvas.getByRole('button', { name: 'Sync' }))
     await waitFor(() => expect(within(today().getAllByRole('listitem')[0]!).getAllByText('Dusty Grooves')[0]).toBeVisible())
     await expect(playsOf('Brass Monkey Business')).toBe(earlier + 1)
+  },
+})
+
+/** A sync that brings plays in refreshes what's worked out from them, On this day included. */
+let onThisDayFetches = 0
+export const SyncRefreshesOnThisDay = meta.story({
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  beforeEach({ msw }) {
+    onThisDayFetches = 0
+    msw.use(
+      http.post('/api/v1/history/sync', ({ response }) =>
+        response(200).json({ status: 'synced', inserted: 1, lastSyncedAt: new Date().toISOString(), missedPlays: false }),
+      ),
+      http.get('/api/v1/history/on-this-day', ({ response }) => {
+        onThisDayFetches++
+        return response(200).json(onThisDay)
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    // The open-the-app sync may still be running.
+    await expect(await canvas.findByRole('button', { name: 'Sync' })).toBeEnabled()
+    await waitFor(() => expect(onThisDayFetches).toBeGreaterThan(0))
+    const before = onThisDayFetches
+    await userEvent.click(canvas.getByRole('button', { name: 'Sync' }))
+    await waitFor(() => expect(onThisDayFetches).toBe(before + 1))
   },
 })
 
