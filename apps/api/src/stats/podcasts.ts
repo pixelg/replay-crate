@@ -1,6 +1,6 @@
 import { schema, type Db } from '@replay-crate/db'
 import { and, count, countDistinct, desc, eq, gte, inArray, lt, min, sql, type SQL } from 'drizzle-orm'
-import { addDays, localDay, periodDays, RANGE_DAYS, rangeStart, weekStart, type Span } from './ranges.ts'
+import { addDays, localDay, periodDays, RANGE_DAYS, rangeStartDay, weekStart, type Span } from './ranges.ts'
 import type { Bucket } from './overview.ts'
 
 // Podcast stats: the music ones' counterparts over episode listens, measured in time heard
@@ -14,7 +14,7 @@ export const TOP_SHOWS = 5
 const ms = sql<number>`coalesce(sum(${episodeListens.listenedMs}), 0)`.mapWith(Number)
 const minutes = (value: number) => Math.round(value / 60_000)
 
-/** Listens ending in a span: local days in `tz` for a period, a rolling window ending `now` otherwise. */
+/** Listens ending in a span's local days in `tz`, counted as the overview counts them. */
 function listensIn(userId: string, span: Span, tz: string, now: Date): SQL {
   if ('period' in span) {
     const { from, to } = periodDays(span.period)
@@ -24,8 +24,11 @@ function listensIn(userId: string, span: Span, tz: string, now: Date): SQL {
       lt(episodeListens.endedAt, sql`(${to}::timestamp at time zone ${tz})`),
     )!
   }
-  const since = rangeStart(span.range, now)
-  return and(eq(episodeListens.userId, userId), since ? gte(episodeListens.endedAt, since) : undefined)!
+  const since = rangeStartDay(span.range, now, tz)
+  return and(
+    eq(episodeListens.userId, userId),
+    since ? gte(episodeListens.endedAt, sql`(${since}::timestamp at time zone ${tz})`) : undefined,
+  )!
 }
 
 export type ShowListening = { listens: number; minutes: number }

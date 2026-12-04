@@ -2,7 +2,7 @@ import { schema, type Db } from '@replay-crate/db'
 import { and, asc, count, countDistinct, desc, eq, gte, inArray, lt, sql, sum } from 'drizzle-orm'
 import { loadTrackArtists } from '../history/queries.ts'
 import { loadRatings } from '../tracks/ratings.ts'
-import { periodDays, rangeStart, type Span } from './ranges.ts'
+import { periodDays, rangeStartDay, type Span } from './ranges.ts'
 
 const { albumArtists, albums, artistGenres, artists, genres, plays, trackArtists, tracks } = schema
 
@@ -20,9 +20,10 @@ export type TopItem = {
 }
 
 /**
- * Most played tracks, artists, albums or genres in a rolling range or a calendar year or month
- * (local days in `tz`), by play count or listening time. A play counts for every genre its
- * track's artists have (once each), and only for artists whose genres have been looked up.
+ * Most played tracks, artists, albums or genres in a range ending today or a calendar year or month,
+ * in local days of `tz` as the overview counts them, by play count or listening time. A play counts
+ * for every genre its track's artists have (once each), and only for artists whose genres have been
+ * looked up.
  */
 export async function top(
   db: Db,
@@ -45,8 +46,8 @@ export async function top(
       lt(plays.playedAt, sql`(${to}::timestamp at time zone ${tz})`),
     )
   } else {
-    const since = rangeStart(span.range, now)
-    inRange = and(eq(plays.userId, userId), since ? gte(plays.playedAt, since) : undefined)
+    const since = rangeStartDay(span.range, now, tz)
+    inRange = and(eq(plays.userId, userId), since ? gte(plays.playedAt, sql`(${since}::timestamp at time zone ${tz})`) : undefined)
   }
   const playCount = count()
   const ms = sum(sql`coalesce(${plays.msPlayed}, ${tracks.durationMs})`).mapWith(Number)

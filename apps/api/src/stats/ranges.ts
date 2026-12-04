@@ -7,7 +7,7 @@ export const range = z.enum(['7d', '30d', '90d', '1y', 'all'])
 /** A calendar year (`2019`) or month (`2019-03`). */
 export const period = z.string().regex(/^\d{4}(-(0[1-9]|1[0-2]))?$/, 'A year (YYYY) or a month (YYYY-MM)')
 
-/** What a stats query covers: a rolling window ending now, or a calendar year or month. */
+/** What a stats query covers: the local days of a range ending today, or a calendar year or month. */
 export type Span = { range: Range } | { period: string }
 
 /** An IANA time zone the runtime understands, e.g. `America/Los_Angeles`. */
@@ -22,12 +22,13 @@ export const timeZone = z
     }
   }, 'Unknown time zone')
 
-const DAY_MS = 24 * 60 * 60 * 1000
-
-/** Start of a rolling window ending now, or undefined for all time. */
-export function rangeStart(r: Range, now: Date): Date | undefined {
+/**
+ * The first local day (in `tz`) of a range ending today, or undefined for all time: `7d` is today
+ * and the six days before it, as the overview's chart shows it.
+ */
+export function rangeStartDay(r: Range, now: Date, tz: string): string | undefined {
   const days = RANGE_DAYS[r]
-  return days === null ? undefined : new Date(now.getTime() - days * DAY_MS)
+  return days === null ? undefined : addDays(localDay(now, tz), -(days - 1))
 }
 
 /** The calendar day (`YYYY-MM-DD`) of `date` in `tz`. */
