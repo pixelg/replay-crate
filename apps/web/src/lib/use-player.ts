@@ -178,11 +178,20 @@ export function usePlayerControls() {
       await queryClient.cancelQueries({ queryKey: PLAYBACK_KEY, exact: true })
       const previous = queryClient.getQueryData<Playback | null>(PLAYBACK_KEY)
       const fetchedAt = queryClient.getQueryState(PLAYBACK_KEY)?.dataUpdatedAt ?? Date.now()
-      if (previous) queryClient.setQueryData(PLAYBACK_KEY, expectedPlayback(previous, command, fetchedAt, Date.now()))
-      return { previous }
+      if (!previous) return {}
+      const expected = expectedPlayback(previous, command, fetchedAt, Date.now())
+      // Transfer, next and the like show nothing ahead of Spotify: nothing to undo if they fail.
+      if (expected === previous) return {}
+      // What the cache holds: structural sharing stores a copy, so compare against that later.
+      const shown = queryClient.setQueryData(PLAYBACK_KEY, expected)
+      return { previous, fetchedAt, expected: shown }
     },
     onError: (error, _command, context) => {
-      if (context?.previous !== undefined) queryClient.setQueryData(PLAYBACK_KEY, context.previous)
+      // Undo the guess, unless a poll has replaced it since (that's newer than what it replaced).
+      // Stamped with when it was fetched, so the position carries on from there, not from now.
+      if (context?.expected && queryClient.getQueryData(PLAYBACK_KEY) === context.expected) {
+        queryClient.setQueryData(PLAYBACK_KEY, context.previous, { updatedAt: context.fetchedAt })
+      }
       refusedIn.current = situationOf(queryClient.getQueryData<Playback | null>(PLAYBACK_KEY))
       // A reconnect or re-auth banner may need to show now.
       if (isApiError(error) && (error.code === 'reauth_required' || error.code === 'missing_scopes')) {

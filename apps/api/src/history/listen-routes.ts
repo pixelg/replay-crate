@@ -15,6 +15,27 @@ import { timeZone } from '../stats/ranges.ts'
 
 const { episodeListens, episodes, shows } = schema
 
+/**
+ * Where a page of listens ends: the last one's end time and id, as `<ISO time>~<id>`, matching the
+ * order (several estimates from one show refresh end at the same moment). A bare time also works,
+ * for jumping into the past.
+ */
+const ListenCursor = z
+  .string()
+  .regex(/^[^~]+(~\d+)?$/)
+  .refine((value) => !Number.isNaN(Date.parse(value.split('~')[0]!)), 'Not a time or a cursor')
+  .openapi({ example: '2026-09-21T12:00:00.000Z~1234' })
+
+const listenCursor = (row: { endedAt: Date; id: number }) => `${row.endedAt.toISOString()}~${row.id}`
+
+function olderThan(cursor: string) {
+  const [time, id] = cursor.split('~')
+  const at = new Date(time!)
+  return id === undefined
+    ? lt(episodeListens.endedAt, at)
+    : sql`(${episodeListens.endedAt}, ${episodeListens.id}) < (${at.toISOString()}::timestamptz, ${Number(id)})`
+}
+
 const listListens = createRoute({
   method: 'get',
   path: '/history/listens',
@@ -28,7 +49,9 @@ const listListens = createRoute({
   security: signedIn,
   request: {
     query: z.object({
-      before: IsoDateTime.optional().openapi({ description: 'Only listens that ended strictly before this.' }),
+      before: ListenCursor.optional().openapi({
+        description: 'A `nextCursor`, for the listens after it; or a time, for listens that ended strictly before it.',
+      }),
       limit: z.coerce.number().int().min(1).max(100).default(50),
       offset: z.coerce.number().int().min(0).optional().openapi({ description: 'Listens to skip, for numbered pages.' }),
       show: z.string().min(1).optional().openapi({ description: 'Only listens of this show (Spotify show id).' }),
@@ -40,7 +63,7 @@ const listListens = createRoute({
     200: jsonResponse(
       z.object({
         items: z.array(ListenItem),
-        nextCursor: IsoDateTime.nullable().openapi({ description: 'Where the next page starts; null on the last page.' }),
+        nextCursor: z.string().nullable().openapi({ description: 'Where the next page starts; null on the last page.' }),
         total: z.number().int().optional().openapi({ description: 'All listens matching the filters. With `offset` only.' }),
       }),
       'A page of listens.',
@@ -168,7 +191,7 @@ export function listenRoutes(deps: AppDeps) {
       const rows = await db
         .select()
         .from(episodeListens)
-        .where(and(mine, before ? lt(episodeListens.endedAt, new Date(before)) : undefined))
+        .where(and(mine, before ? olderThan(before) : undefined))
         .orderBy(desc(episodeListens.endedAt), desc(episodeListens.id))
         .limit(limit + 1)
         .offset(offset ?? 0)
@@ -191,7 +214,7 @@ export function listenRoutes(deps: AppDeps) {
             // episode_id is a foreign key, so every listen's episode is there.
             episode: summaries.get(row.episodeId)!,
           })),
-          nextCursor: rows.length > limit ? page.at(-1)!.endedAt.toISOString() : null,
+          nextCursor: rows.length > limit ? listenCursor(page.at(-1)!) : null,
           ...(offset !== undefined && { total: (await db.select({ n: count() }).from(episodeListens).where(mine))[0]?.n ?? 0 }),
         },
         200,

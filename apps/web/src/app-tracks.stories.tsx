@@ -457,6 +457,39 @@ export const TracksByRating = meta.story({
   },
 })
 
+export const RatingRefreshesFilteredList = meta.story({
+  args: { path: '/tracks' },
+  globals: { viewport: { value: 'desktop', isRotated: false } },
+  beforeEach({ msw }) {
+    // The server's ratings, which a rating changes: the filtered list follows them.
+    const rated = new Map(libraryPage.items.map((item) => [item.track.id, item.track.rating]))
+    msw.use(
+      http.put('/api/v1/tracks/{id}/rating', async ({ params, request, response }) => {
+        const { rating } = await request.json()
+        rated.set(params.id, rating)
+        return response(200).json({ rating })
+      }),
+      http.get('/api/v1/tracks', ({ query, response }) => {
+        const minRating = Number(query.get('minRating') ?? 0)
+        const items = libraryPage.items
+          .map((item) => ({ ...item, track: { ...item.track, rating: rated.get(item.track.id) ?? null } }))
+          .filter((item) => (item.track.rating ?? 0) >= minRating)
+        return response(200).json({ ...libraryPage, items, total: items.length })
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Rating' }))
+    await userEvent.click(await canvas.findByRole('button', { name: '4★ and up' }))
+    await expect(await canvas.findByText('1 track rated 4 stars and up.')).toBeVisible()
+    const main = within(canvas.getByRole('main'))
+    const group = main.getByRole('radiogroup', { name: 'Rating for Brass Monkey Business' })
+    // Down to 2 stars: once saved, it no longer belongs in "4★ and up".
+    await userEvent.click(within(group).getByRole('radio', { name: '2 stars' }))
+    await expect(await canvas.findByText('Nothing rated that high yet')).toBeVisible()
+  },
+})
+
 const longLibrary = manyTracks(23)
 const libraryPages = fn()
 const longLibraryHandler = http.get('/api/v1/tracks', ({ query, response }) => {

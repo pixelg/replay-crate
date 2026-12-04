@@ -84,13 +84,17 @@ export type ElasticSearchIndex = SearchIndex & {
   writeAlias: string
   /**
    * Creates the index and aliases if they don't exist yet. Returns whether it did (so the caller
-   * can queue a full backfill), and whether the live index's layout is out of date.
+   * can queue a full backfill), whether the live index's layout is out of date, and whether a
+   * rebuild is unfinished (writes go to an index searches don't read: one in progress, or one
+   * that died before swapping in).
    */
-  ensureIndex(): Promise<{ created: boolean; stale: boolean }>
+  ensureIndex(): Promise<{ created: boolean; stale: boolean; rebuilding: boolean }>
   /** Starts a rebuild: a new index takes the writes. Returns its name. */
   beginRebuild(): Promise<string>
-  /** Ends a rebuild: reads move to the new index, and the old one goes. */
+  /** Ends a rebuild: reads move to the new index, and every other index goes. */
   finishRebuild(index: string): Promise<void>
+  /** Gives up a rebuild: writes go back to the index searches read, and the new one goes. */
+  abortRebuild(index: string): Promise<void>
   /** Makes recent writes searchable now (tests). */
   refresh(): Promise<void>
   /** Deletes every index with this prefix (tests). */
@@ -124,6 +128,10 @@ export function createElasticSearchIndex({
     }
   }
 
+  async function libraryIndices(): Promise<string[]> {
+    return Object.keys(await client.indices.get({ index: `${prefix}-library-*`, ignore_unavailable: true, allow_no_indices: true }))
+  }
+
   async function createIndex(name: string) {
     await client.indices.create({
       index: name,
@@ -153,7 +161,12 @@ export function createElasticSearchIndex({
     async ensureIndex() {
       const reading = await aliasTargets(readAlias)
       if (reading.length) {
-        return { created: false, stale: !reading.some((index) => index.startsWith(indexName())) }
+        const writing = await aliasTargets(writeAlias)
+        return {
+          created: false,
+          stale: !reading.some((index) => index.startsWith(indexName())),
+          rebuilding: writing.some((index) => !reading.includes(index)),
+        }
       }
       const name = indexName(`-${now()}`)
       await createIndex(name)
@@ -163,7 +176,7 @@ export function createElasticSearchIndex({
           { add: { index: name, alias: writeAlias, is_write_index: true } },
         ],
       })
-      return { created: true, stale: false }
+      return { created: true, stale: false, rebuilding: false }
     },
 
     async beginRebuild() {
@@ -185,7 +198,19 @@ export function createElasticSearchIndex({
       await client.indices.updateAliases({
         actions: [...reading.map((index) => ({ remove: { index, alias: readAlias } })), { add: { index: name, alias: readAlias } }],
       })
-      if (reading.length) await client.indices.delete({ index: reading })
+      // The old index, and any left by a rebuild that died before getting here.
+      const others = (await libraryIndices()).filter((index) => index !== name)
+      if (others.length) await client.indices.delete({ index: others })
+    },
+
+    async abortRebuild(name) {
+      const reading = (await aliasTargets(readAlias)).filter((index) => index !== name)
+      if (reading.length) {
+        await client.indices.updateAliases({
+          actions: [{ remove: { index: name, alias: writeAlias } }, { add: { index: reading[0]!, alias: writeAlias, is_write_index: true } }],
+        })
+      }
+      await client.indices.delete({ index: name }, { ignore: [404] })
     },
 
     async refresh() {
@@ -194,7 +219,7 @@ export function createElasticSearchIndex({
 
     async destroy() {
       // Deleting by wildcard is refused (action.destructive_requires_name), so by name.
-      const names = Object.keys(await client.indices.get({ index: `${prefix}-library-*`, ignore_unavailable: true, allow_no_indices: true }))
+      const names = await libraryIndices()
       if (names.length) await client.indices.delete({ index: names })
     },
 

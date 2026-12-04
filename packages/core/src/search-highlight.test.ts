@@ -15,6 +15,10 @@ describe('foldText', () => {
   it('lowercases and strips accents', () => {
     expect(foldText('Beyoncé Mötley Crüe')).toBe('beyonce motley crue')
   })
+
+  it('folds letters that are more than an accent, as Postgres unaccent does', () => {
+    expect(foldText('Bjørk Røyksopp Æther Straße Łona Œuvre')).toBe('bjork royksopp aether strasse lona oeuvre')
+  })
 })
 
 describe('highlightRanges', () => {
@@ -24,6 +28,10 @@ describe('highlightRanges', () => {
 
   it('ignores case and accents, and keeps offsets into the original text', () => {
     expect(marked('Beyoncé – Déjà Vu', ['beyonce', 'deja'])).toBe('[Beyoncé] – [Déjà] Vu')
+  })
+
+  it('marks folded letters in the original text', () => {
+    expect(marked('Bjørk – Straße', ['bjork', 'strasse'])).toBe('[Bjørk] – [Straße]')
   })
 
   it('marks whole words within a typo', () => {

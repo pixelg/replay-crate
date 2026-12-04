@@ -55,6 +55,30 @@ describe('getAccessToken', () => {
     expect(ctx.spotify.refreshAccessToken).toHaveBeenCalledOnce()
   })
 
+  it('shares one refresh between callers that find the token stale at once', async () => {
+    ctx.advance(2 * 60 * MINUTE)
+    const tokens = await Promise.all([1, 2, 3].map(() => getAccessToken(ctx.deps, 'pixelg')))
+    expect(tokens).toEqual(['access-2', 'access-2', 'access-2'])
+    expect(ctx.spotify.refreshAccessToken).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the user signed in when another process refreshed first', async () => {
+    // The other process (dev beside serve) rotates the refresh token while this one's call is out,
+    // and Spotify turns down the old one.
+    ctx.spotify.refreshAccessToken.mockImplementationOnce(async () => {
+      await ctx.db.update(schema.users).set({
+        accessTokenEnc: await ctx.deps.cipher.encrypt('access-other'),
+        accessTokenExpiresAt: new Date(ctx.deps.now!().getTime() + 60 * MINUTE),
+        refreshTokenEnc: await ctx.deps.cipher.encrypt('refresh-2'),
+      })
+      throw new SpotifyAuthError(400, 'invalid_grant', 'Refresh token revoked')
+    })
+    ctx.advance(2 * 60 * MINUTE)
+
+    await expect(getAccessToken(ctx.deps, 'pixelg')).resolves.toBe('access-other')
+    expect((await storedUser()).needsReauth).toBe(false)
+  })
+
   it('does not flag re-auth for other errors', async () => {
     ctx.spotify.refreshAccessToken.mockRejectedValueOnce(new SpotifyAuthError(503, 'server_error'))
     ctx.advance(2 * 60 * MINUTE)

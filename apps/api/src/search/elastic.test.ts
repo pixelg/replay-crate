@@ -53,12 +53,13 @@ describe.skipIf(!node)('elasticsearch rebuilds', () => {
   afterAll(() => index.destroy())
 
   it('swaps indexes behind the aliases, and a stale write never beats a newer one', async () => {
-    expect(await index.ensureIndex()).toEqual({ created: true, stale: false })
-    expect(await index.ensureIndex()).toEqual({ created: false, stale: false })
+    expect(await index.ensureIndex()).toEqual({ created: true, stale: false, rebuilding: false })
+    expect(await index.ensureIndex()).toEqual({ created: false, stale: false, rebuilding: false })
     await index.upsert([doc('Old Name')])
 
     clock = 2_000
     const next = await index.beginRebuild()
+    expect(await index.ensureIndex()).toMatchObject({ rebuilding: true })
     // Reads stay on the old index while the new one fills.
     expect(await names('old')).toEqual(['Old Name'])
 
@@ -74,6 +75,29 @@ describe.skipIf(!node)('elasticsearch rebuilds', () => {
     expect(await names('name')).toEqual(['New Name'])
     const indices = Object.keys(await index.client.indices.get({ index: `${prefix}-library-*` }))
     expect(indices).toEqual([next])
+  })
+
+  it('gives a failed rebuild up, so the live index gets changes again', async () => {
+    clock = 4_000
+    const live = Object.keys(await index.client.indices.getAlias({ name: index.readAlias }))
+    const failed = await index.beginRebuild()
+    await index.abortRebuild(failed)
+    expect(await index.ensureIndex()).toMatchObject({ rebuilding: false })
+    clock = 5_000
+    await index.upsert([doc('After Abort')])
+    await index.refresh()
+    expect(await names('abort')).toEqual(['After Abort'])
+    expect(Object.keys(await index.client.indices.get({ index: `${prefix}-library-*` }))).toEqual(live)
+  })
+
+  it('clears out indexes left by a rebuild that died, at the next one', async () => {
+    clock = 6_000
+    await index.beginRebuild() // dies: never finished or given up
+    clock = 7_000
+    const next = await index.beginRebuild()
+    await index.finishRebuild(next)
+    expect(Object.keys(await index.client.indices.get({ index: `${prefix}-library-*` }))).toEqual([next])
+    expect(await index.ensureIndex()).toMatchObject({ rebuilding: false })
   })
 })
 

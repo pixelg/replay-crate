@@ -1,6 +1,7 @@
 import { schema, type Db } from '@replay-crate/db'
+import { sql } from 'drizzle-orm'
 
-const { jobs } = schema
+const { jobs, users } = schema
 
 /**
  * Every kind of job. Spotify's: `track`, `artist`, `episode` (ref `userId:episodeId`), `show` (ref
@@ -18,10 +19,24 @@ export type NewJob = {
 
 const CHUNK = 1_000
 
-/** Queues work, due at `now`; asking for the same kind + ref twice is harmless. */
+/**
+ * Queues work, due at `now`; asking for the same kind + ref twice is harmless. A job is shared by
+ * whoever asks for it (a track's lookup, say), and runs with the first asker's Spotify access: if
+ * that user has to reconnect, the next asker takes it over, due now, rather than waiting on them.
+ */
 export async function enqueue(db: Db, items: NewJob[], now: Date = new Date()): Promise<void> {
-  for (let i = 0; i < items.length; i += CHUNK) {
-    const batch = items.slice(i, i + CHUNK).map((item) => ({ ...item, runAfter: now, createdAt: now }))
-    await db.insert(jobs).values(batch).onConflictDoNothing()
+  // One row per kind + ref: an upsert can't touch the same row twice in one statement.
+  const unique = [...new Map(items.map((item) => [`${item.kind} ${item.ref}`, item])).values()]
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const batch = unique.slice(i, i + CHUNK).map((item) => ({ ...item, runAfter: now, createdAt: now }))
+    await db
+      .insert(jobs)
+      .values(batch)
+      .onConflictDoUpdate({
+        target: [jobs.kind, jobs.ref],
+        set: { userId: sql`excluded.user_id`, runAfter: sql`least(${jobs.runAfter}, excluded.run_after)` },
+        setWhere: sql`excluded.user_id is not null and excluded.user_id is distinct from ${jobs.userId}
+          and exists (select 1 from ${users} u where u.id = ${jobs.userId} and u.needs_reauth)`,
+      })
   }
 }

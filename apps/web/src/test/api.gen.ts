@@ -3304,7 +3304,7 @@ export interface operations {
     listListens: {
         parameters: {
             query?: {
-                /** @description Only listens that ended strictly before this. */
+                /** @description A `nextCursor`, for the listens after it; or a time, for listens that ended strictly before it. */
                 before?: string;
                 limit?: number;
                 /** @description Listens to skip, for numbered pages. */
@@ -3330,11 +3330,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["ListenItem"][];
-                        /**
-                         * Format: date-time
-                         * @description Where the next page starts; null on the last page.
-                         * @example 2026-09-21T12:00:00.000Z
-                         */
+                        /** @description Where the next page starts; null on the last page. */
                         nextCursor: string | null;
                         /** @description All listens matching the filters. With `offset` only. */
                         total?: number;

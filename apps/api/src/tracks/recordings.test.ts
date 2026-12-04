@@ -145,6 +145,25 @@ describe('copies of a recording', () => {
     expect(hits[0]).toMatchObject({ type: 'track', id: SINGLE, playCount: 2 })
   })
 
+  it('drops the search result of a playlist-only copy once another copy becomes the recording', async () => {
+    // The single was played before its ISRC was known; the album's copy is only on a playlist.
+    await recordPlays([{ ...single, external_ids: {} }, '2026-09-20T10:00:00Z'])
+    ctx.spotify.getMyPlaylists.mockImplementation(async (_token, offset) => paged([playlist('road')])(offset))
+    ctx.spotify.getPlaylistItems.mockImplementation(async (_token, _id, offset) => paged([playlistEntry(lp)])(offset))
+    expect((await send('POST', '/playlists/sync')).status).toBe(200)
+    await ctx.indexSearch()
+    const hits = async () =>
+      (await json(await get('/search?q=cocaine&types=track'))).groups.flatMap((group: { hits: unknown[] }) => group.hits)
+    expect(await hits()).toHaveLength(2)
+
+    // Once the ISRCs match, the played single is the recording and the album's copy points at it.
+    await ctx.db.update(schema.tracks).set({ isrc: ISRC }).where(eq(schema.tracks.id, SINGLE))
+    await mergeRecordings(ctx.db, [ISRC])
+    expect(await recordingOf(LP)).toBe(SINGLE)
+    await ctx.indexSearch()
+    expect(await hits()).toMatchObject([{ type: 'track', id: SINGLE, playCount: 1 }])
+  })
+
   it("skips an import's play of another copy that was recorded live", async () => {
     await recordPlays([single, '2026-09-20T10:00:00Z'])
     await upsertCatalog(ctx.db, [lp])

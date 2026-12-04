@@ -218,6 +218,13 @@
       "when": 1796413759878,
       "tag": "0030_search_outbox_claims",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796414611373,
+      "tag": "0031_playlist_move_lock_and_recording_search",
+      "breakpoints": true
     }
   ]
 }
