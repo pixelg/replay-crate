@@ -3,6 +3,7 @@ import { schema } from '@replay-crate/db'
 import { pickImage, SpotifyApiError, type SpotifyContext } from '@replay-crate/spotify'
 import { eq, inArray } from 'drizzle-orm'
 import type { AppDeps } from '../deps.ts'
+import { pauseSpotify } from '../jobs/budget.ts'
 
 const { albums, artists, contexts } = schema
 
@@ -30,8 +31,14 @@ export async function resolveContexts(deps: AppDeps, accessToken: string, playCo
     } catch (error) {
       if (error instanceof SpotifyApiError && [400, 403, 404].includes(error.status)) {
         resolved = { name: null, imageUrl: null }
+      } else if (error instanceof SpotifyApiError && error.status === 429) {
+        // Spotify wants a pause: record it, so syncs and jobs wait it out, and stop asking. The
+        // plays are already saved; these lookups come round again on a later sync.
+        const now = deps.now?.() ?? new Date()
+        await pauseSpotify(db, new Date(now.getTime() + (error.retryAfter ?? 60) * 1000), now)
+        return
       } else {
-        continue // transient (rate limit, 5xx): try again next sync
+        continue // transient (5xx): try again next sync
       }
     }
     await db

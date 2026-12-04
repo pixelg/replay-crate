@@ -1,6 +1,7 @@
 import { schema } from '@replay-crate/db'
 import { SpotifyApiError, SpotifyAuthError } from '@replay-crate/spotify'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { pausedUntil } from '../jobs/budget.ts'
 import { upsertCatalog } from '../sync/catalog.ts'
 import { createTestContext, paged, play, playlist, playlistContext, playlistEntry, track } from '../testing.ts'
 
@@ -155,6 +156,21 @@ describe('history', () => {
       ctx.advance(MINUTE)
       await sync()
       expect(await ctx.db.select().from(schema.contexts)).toHaveLength(1)
+    })
+
+    it('stops looking contexts up when Spotify asks for a pause, and records it', async () => {
+      ctx.spotify.getPlaylistMeta.mockRejectedValueOnce(new SpotifyApiError(429, 'slow down', 3600))
+      ctx.spotify.getRecentlyPlayed.mockResolvedValue({
+        items: [
+          play(songA, '2026-09-21T11:50:00.000Z', playlistContext('pl-1')),
+          play(songA, '2026-09-21T11:40:00.000Z', playlistContext('pl-2')),
+        ],
+        cursors: null,
+      })
+
+      expect(await (await sync()).json()).toMatchObject({ inserted: 2 })
+      expect(ctx.spotify.getPlaylistMeta).toHaveBeenCalledTimes(1)
+      expect(await pausedUntil(ctx.db, ctx.deps.now!())).not.toBeNull()
     })
 
     it('skips local files', async () => {
