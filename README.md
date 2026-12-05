@@ -166,7 +166,7 @@ The lookups run in the background while the API runs, most recently played artis
 
 Genres show as chips on tracks, each opening History filtered to that genre. History has a genre picker, search has `genre:` and a Genre facet, and Stats ranks top genres.
 
-A Last.fm API key is optional but finds more. It's free and issued instantly at [last.fm/api/account/create](https://www.last.fm/api/account/create): only the application name is required, and you can leave the callback URL empty. Put the key (not the shared secret) in `.env.local` as `LASTFM_API_KEY`. Without it, genres come from MusicBrainz alone.
+A Last.fm API key is optional but finds more. Last.fm only answers it if its owner has Last.fm Pro (error 33 otherwise, and each lookup goes on to MusicBrainz). The key is issued at [last.fm/api/account/create](https://www.last.fm/api/account/create): only the application name is required, and you can leave the callback URL empty. Put the key (not the shared secret) in `.env.local` as `LASTFM_API_KEY`. Without it, genres come from MusicBrainz alone.
 
 ## Podcasts
 
