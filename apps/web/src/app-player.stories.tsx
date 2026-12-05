@@ -81,8 +81,8 @@ export const Player = meta.story({
     await expect(panel.getByRole('button', { name: 'Add Brass Monkey Business to a playlist' })).toBeVisible()
     await expect(panel.getByRole('button', { name: 'New playlist with Brass Monkey Business' })).toBeVisible()
     await expect(panel.getByRole('slider', { name: 'Seek' })).toHaveAttribute('aria-valuetext', expect.stringMatching(/^1:2\d of 3:33$/))
-    // The position counts up; the length beside it stays put.
-    await expect(panel.getByText('3:33')).toBeVisible()
+    // The time left, counting down: 3:33 long, 1:21 in when fetched.
+    await expect(panel.getByText(/^-2:(1\d|0\d)$/)).toBeVisible()
     await expect(panel.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-valuetext', '70%')
     // Up next and the devices, the active one first.
     await expect(await main.findByText('The History of the Breakbeat')).toBeVisible()

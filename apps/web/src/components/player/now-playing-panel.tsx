@@ -142,6 +142,8 @@ function SeekBar({
 }) {
   const [dragging, setDragging] = useState<number | null>(null)
   const position = dragging ?? progressMs
+  // In whole seconds, as the elapsed time is shown, so both numbers tick together.
+  const remainingMs = Math.max(0, Math.round(durationMs / 1000) - Math.round(position / 1000)) * 1000
   return (
     <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
       <span className="w-10 text-right">{formatDuration(position)}</span>
@@ -158,7 +160,7 @@ function SeekBar({
           send({ kind: 'seek', positionMs: Math.round(thumb(value)) })
         }}
       />
-      <span className="w-10">{formatDuration(durationMs)}</span>
+      <span className="min-w-10">-{formatDuration(remainingMs)}</span>
     </div>
   )
 }
