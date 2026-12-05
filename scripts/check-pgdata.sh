@@ -6,6 +6,8 @@
 # mounted yet: `/mnt/wsl/...` is then a plain directory in memory (tmpfs), and Docker Desktop
 # keeps pointing at it even after the disk is mounted. Without PGDATA_DIR (the Docker
 # volume), there's nothing to check.
+# `--running`, after the start: look at what the Postgres container really mounted. A stale
+# Docker Desktop bind is in memory while the same path looks fine from here.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,6 +17,29 @@ if [ -z "$dir" ] && [ -f .env ]; then
   dir="${dir%\"}"; dir="${dir#\"}"; dir="${dir%\'}"; dir="${dir#\'}"
 fi
 [ -n "$dir" ] || exit 0
+
+if [ "${1:-}" = --running ]; then
+  fstype="$(docker compose exec -T postgres stat -f -c %T /var/lib/postgresql)"
+  [ "$fstype" = tmpfs ] || exit 0
+  # Nothing should write to the empty database it started.
+  docker compose stop postgres >&2
+  echo "PGDATA_DIR=$dir: Postgres mounted a directory in memory (tmpfs), not this one, so" >&2
+  echo "it's running an empty database. Stopped it; your data is untouched. To fix:" >&2
+  echo "  docker compose --profile search down" >&2
+  case "$dir" in
+    /mnt/wsl/*)
+      # Docker Desktop's leftover bind of the directory, from a start before the disk was mounted.
+      stale="$(findmnt -rn -t tmpfs -o TARGET,SOURCE 2>/dev/null |
+        awk -v src="[${dir#/mnt/wsl}]" '$1 ~ /docker-desktop-bind-mounts/ && index($2, src) { print $1 }' || true)"
+      for t in ${stale:-"<the tmpfs line of: findmnt | grep $(basename "$dir")>"}; do
+        echo "  wsl.exe -d ${WSL_DISTRO_NAME:-<distro>} -u root -- umount $t" >&2
+      done
+      echo "then check the disk is mounted and start again. Still in memory? Restart Docker Desktop." >&2
+      ;;
+    *) echo "then start again." >&2 ;;
+  esac
+  exit 1
+fi
 
 fail() {
   echo "PGDATA_DIR=$dir: $1" >&2

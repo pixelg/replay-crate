@@ -174,7 +174,9 @@ up() {
   # see it and stop it with Ctrl-C.
   info "only the databases; the app runs in a terminal afterwards (pnpm dev or pnpm serve)"
   cmd "docker compose ps     # what's up already"
-  if [ "$(pg_health)" = healthy ]; then ok "Postgres is already up"
+  if [ "$(pg_health)" = healthy ]; then
+    run ./scripts/check-pgdata.sh --running || die "Postgres isn't on your database (output above)."
+    ok "Postgres is already up"
   else run pnpm db:up || die "pnpm db:up failed (output above)."; ok "Postgres is up"; fi
   if search_on; then run pnpm search:up || die "pnpm search:up failed (output above)."; ok "Elasticsearch is up"; fi
   if service_active; then warn "the replay-crate service is running (stop it with: systemctl --user stop replay-crate)"; fi
