@@ -10,7 +10,8 @@ import {
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeft, ListMusic, Podcast } from 'lucide-react'
-import { useState } from 'react'
+import { cn } from 'cn'
+import { useState, type ReactNode } from 'react'
 import { AlbumArt } from '../../components/album-art.tsx'
 import { EmptyState } from '../../components/empty-state.tsx'
 import { InlineError } from '../../components/inline-error.tsx'
@@ -124,35 +125,29 @@ function NewPlaylistPage() {
       </Link>
       <PageHeader title="New playlist" description="Build one from your listening history, then save it to Spotify." />
 
-      {/* Wide screens: the choices on the left, as wide as the type picker (about 38rem) and staying in view, the preview beside them. */}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,38rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
+      {/* Wide screens: the choices on the left, staying in view, the preview beside them. */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
         <div className="flex flex-col gap-6 xl:sticky xl:top-18">
-          <div className="overflow-x-auto">
-            <Segmented label="Playlist type" value={kind} onChange={setKind} options={kinds} />
-          </div>
-          <section className="flex flex-col gap-4" aria-label="What goes in it">
-            <p className="text-sm text-muted-foreground">{hints[kind]}</p>
+          <TypeList label="Playlist type" kinds={kinds} hints={hints} value={kind} onChange={setKind}>
             {kind === 'top_rated' && (
-              <div className="overflow-x-auto">
+              <OptionRow label="Rating">
                 <Segmented label="Minimum rating" value={minRating} onChange={setMinRating} options={minRatings} />
-              </div>
+              </OptionRow>
             )}
             {(kind === 'top' || kind === 'recent') && (
-              <div className="overflow-x-auto">
+              <OptionRow label="Range">
                 <Segmented label="Time range" value={range} onChange={setRange} options={ranges} />
-              </div>
+              </OptionRow>
             )}
             {kind !== 'empty' && <GenrePicker genres={genres} value={genre} onChange={setGenre} />}
             {kind !== 'empty' && (
-              <div className="flex items-center gap-3 text-sm">
-                <span className="text-muted-foreground">Up to</span>
+              <OptionRow label="Tracks">
                 <Segmented label="Number of tracks" value={size} onChange={setSize} options={sizes} />
-                <span className="text-muted-foreground">tracks</span>
-              </div>
+              </OptionRow>
             )}
-          </section>
+          </TypeList>
 
-          <section className="flex flex-col gap-4" aria-label="Details">
+          <section className="flex flex-col gap-4 border-t border-border pt-6" aria-label="Details">
             <TextField
               label="Name"
               value={name ?? suggestedName}
@@ -196,8 +191,7 @@ function GenrePicker({
   ]
   const none = genres !== undefined && genres.length === 0
   return (
-    <div className="flex flex-wrap items-center gap-3 text-sm">
-      <span className="text-muted-foreground">Genre</span>
+    <OptionRow label="Genre">
       <Select
         items={items}
         value={value === undefined ? 'all' : String(value)}
@@ -216,7 +210,69 @@ function GenrePicker({
           ))}
         </SelectContent>
       </Select>
-      {none && <span className="text-xs text-muted-foreground">Genres fill in as Replay Crate looks up your artists.</span>}
+      {none && <span className="basis-full text-xs text-muted-foreground">Genres fill in as Replay Crate looks up your artists.</span>}
+    </OptionRow>
+  )
+}
+
+/**
+ * The playlist types as a list, one row each: the chosen one opens to say what it picks and show
+ * its options (`children`), so every option sits under the type it belongs to.
+ */
+function TypeList<K extends string>({
+  label,
+  kinds,
+  hints,
+  value,
+  onChange,
+  children,
+}: {
+  label: string
+  kinds: ReadonlyArray<{ value: K; label: string }>
+  hints: Record<K, string>
+  value: K
+  onChange: (kind: K) => void
+  children: ReactNode
+}) {
+  return (
+    <ul aria-label={label} className="flex flex-col gap-1.5">
+      {kinds.map((option) => {
+        const chosen = option.value === value
+        return (
+          <li key={option.value} className={cn('rounded-lg border', chosen ? 'border-primary bg-card' : 'border-border')}>
+            <button
+              type="button"
+              aria-pressed={chosen}
+              onClick={() => onChange(option.value)}
+              className={cn(
+                'w-full rounded-lg px-3 py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                !chosen && 'text-muted-foreground hover:bg-accent hover:text-foreground',
+              )}
+            >
+              {option.label}
+            </button>
+            {chosen && (
+              <div className="flex flex-col gap-3 px-3 pb-3">
+                <p className="text-sm text-muted-foreground">{hints[option.value]}</p>
+                {children}
+              </div>
+            )}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** One of a type's options: a short label in a column of its own, then the control. */
+function OptionRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+      {/* The control carries its own accessible name; this is the visible one. */}
+      <span aria-hidden className="w-16 shrink-0 text-muted-foreground">
+        {label}
+      </span>
+      {children}
     </div>
   )
 }
@@ -297,49 +353,45 @@ function NewEpisodePlaylistPage() {
       </Link>
       <PageHeader title="New playlist" description="Line up episodes from your podcast listening, then save the playlist to Spotify." />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,38rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
         <div className="flex flex-col gap-6 xl:sticky xl:top-18">
-          <div className="overflow-x-auto">
-            <Segmented label="Playlist type" value={kind} onChange={setKind} options={episodeKinds} />
-          </div>
-          <section className="flex flex-col gap-4" aria-label="What goes in it">
-            <p className="text-sm text-muted-foreground">{episodeHints[kind]}</p>
+          <TypeList label="Playlist type" kinds={episodeKinds} hints={episodeHints} value={kind} onChange={setKind}>
             {kind === 'top_rated' && (
-              <div className="overflow-x-auto">
+              <OptionRow label="Rating">
                 <Segmented label="Minimum rating" value={minRating} onChange={setMinRating} options={minRatings} />
-              </div>
+              </OptionRow>
             )}
             {kind === 'recently_played' && (
-              <div className="overflow-x-auto">
+              <OptionRow label="Range">
                 <Segmented label="Time range" value={range} onChange={setRange} options={ranges} />
-              </div>
-            )}
-            {kind === 'unfinished' && (
-              <label className="flex w-fit items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={followedOnly}
-                  onChange={(event) => setFollowedOnly(event.target.checked)}
-                  className="size-4 accent-primary"
-                />
-                Only shows you follow
-              </label>
+              </OptionRow>
             )}
             {kind === 'newest_from_shows' && (
-              <div className="overflow-x-auto">
+              <OptionRow label="Released">
                 <Segmented label="Released within" value={days} onChange={setDays} options={newWithin} />
-              </div>
+              </OptionRow>
+            )}
+            {kind === 'unfinished' && (
+              <OptionRow label="Shows">
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={followedOnly}
+                    onChange={(event) => setFollowedOnly(event.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                  Only shows you follow
+                </label>
+              </OptionRow>
             )}
             {kind !== 'empty' && (
-              <div className="flex items-center gap-3 text-sm">
-                <span className="text-muted-foreground">Up to</span>
+              <OptionRow label="Episodes">
                 <Segmented label="Number of episodes" value={size} onChange={setSize} options={sizes} />
-                <span className="text-muted-foreground">episodes</span>
-              </div>
+              </OptionRow>
             )}
-          </section>
+          </TypeList>
 
-          <section className="flex flex-col gap-4" aria-label="Details">
+          <section className="flex flex-col gap-4 border-t border-border pt-6" aria-label="Details">
             <TextField label="Name" value={name ?? suggestedName} onChange={(event) => setName(event.target.value)} maxLength={100} />
             <p className="text-xs text-muted-foreground">
               Spotify makes playlists created by apps public. You can make it private in the Spotify app afterwards.
