@@ -70,6 +70,7 @@ export const PodcastHistory = meta.story({
     const yesterday = within(main.getByRole('region', { name: 'Yesterday' }))
     await expect(yesterday.getAllByRole('link', { name: 'The History of the Breakbeat' })).toHaveLength(1)
     await expect(yesterday.getByText('18 min', { exact: true })).toBeInTheDocument()
+    await expect(main.getByRole('region', { name: 'Yesterday' })).toHaveTextContent('Oct 13 · 1 episode · 18 min')
   },
 })
 

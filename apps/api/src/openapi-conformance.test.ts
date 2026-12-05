@@ -113,6 +113,7 @@ describe('responses match the spec', () => {
     await call('GET', '/history/plays')
     await call('GET', `/history/plays?genre=${rock!.id}&offset=0`)
     await call('GET', '/history/plays?limit=1&offset=1')
+    await call('GET', '/history/plays?limit=1&tz=Europe/Berlin')
     await call('GET', '/history/plays?offset=0&before=2026-01-01T00:00:00.000Z')
     await call('GET', '/history/plays?after=2026-01-01T00:00:00.000Z&limit=1')
     await call('GET', '/history/plays?after=2026-01-01T00:00:00.000Z&offset=0')

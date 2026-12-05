@@ -1792,6 +1792,16 @@ export interface components {
             id: string;
             name: string;
         };
+        PlayDay: {
+            /**
+             * @description YYYY-MM-DD, in `tz`.
+             * @example 2026-10-13
+             */
+            date: string;
+            plays: number;
+            /** @description Time played: an imported play's own, else the track's length. */
+            ms: number;
+        };
         LibraryTrack: {
             track: {
                 id: string;
@@ -1884,6 +1894,19 @@ export interface components {
             resumePositionMs: number;
             fullyPlayed: boolean;
         } | null;
+        ListenDay: {
+            /**
+             * @description YYYY-MM-DD, in `tz`.
+             * @example 2026-10-13
+             */
+            date: string;
+            /** @description Episodes listened to: one row each in History. */
+            episodes: number;
+            /** @description Time heard, in episode time. */
+            ms: number;
+            /** @description Some of the time is estimated from resume points. */
+            approximate: boolean;
+        };
         TrackPlaysOverTime: {
             /**
              * @description The last 90 days, the last 12 months, or since the first play.
@@ -3433,6 +3456,8 @@ export interface operations {
                 offset?: number | null;
                 /** @description `oldest` lists from the oldest play; with `offset` only. */
                 order?: "newest" | "oldest";
+                /** @description Return `days`, each page day's totals, with days in this IANA zone. */
+                tz?: string;
             };
             header?: never;
             path?: never;
@@ -3467,6 +3492,8 @@ export interface operations {
                          * @example 2026-09-21T12:00:00.000Z
                          */
                         olderPlayedAt?: string | null;
+                        /** @description Each day (in `tz`) that the page lists plays on, newest first, with every play the filters keep that day, on this page or not. With `tz` only. */
+                        days?: components["schemas"]["PlayDay"][];
                     };
                 };
             };
@@ -3837,6 +3864,8 @@ export interface operations {
                         nextCursor: string | null;
                         /** @description All listens (rows, with `tz`) matching the filters. With `offset` only. */
                         total?: number;
+                        /** @description Each day (in `tz`) that the page lists listens on, newest first, with every listen the filters keep that day, on this page or not. With `tz` only. */
+                        days?: components["schemas"]["ListenDay"][];
                     };
                 };
             };

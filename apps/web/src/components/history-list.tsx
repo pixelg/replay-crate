@@ -1,13 +1,15 @@
-import { trackQueryOptions, type HistoryGap, type PlayContext, type PlayerItem, type PlayItem } from '@replay-crate/api-client'
+import { trackQueryOptions, type HistoryGap, type PlayContext, type PlayDay, type PlayerItem, type PlayItem } from '@replay-crate/api-client'
 import { useQuery } from '@tanstack/react-query'
-import { formatDayLabel, groupByDay } from '@replay-crate/core'
+import { groupByDay } from '@replay-crate/core'
 import { Link } from '@tanstack/react-router'
 import { AudioLines, CircleDashed, Pause } from 'lucide-react'
 import type { Ref } from 'react'
 import { cn } from 'cn'
 import { api } from '../lib/api.ts'
+import { formatListened } from '../lib/podcast-format.ts'
 import { contextName, playableContext } from '../lib/play-context.ts'
 import { AlbumArt } from './album-art.tsx'
+import { DayGroup, DayTimeline } from './day-timeline.tsx'
 import { PlayTrackButton } from './play-track-button.tsx'
 import { subtitleOf, thumbOf } from './player/items.ts'
 import { TrackRating } from './star-rating.tsx'
@@ -54,6 +56,7 @@ export function HistoryList({
   selection,
   playingTrackId = null,
   olderPlayedAt = null,
+  days: totals = [],
 }: {
   plays: PlayItem[]
   gaps?: HistoryGap[]
@@ -64,17 +67,16 @@ export function HistoryList({
   selection?: PlaySelection
   /** Rows of the track Spotify is playing right now are marked (it's also shown by `NowPlayingSection`). */
   playingTrackId?: string | null
+  /** Each day's totals over all its plays, from the API: a day can go on past this page. */
+  days?: PlayDay[]
 }) {
+  const byDay = new Map(totals.map((day) => [day.date, day]))
   const days = groupByDay(withGaps(plays, gaps, olderPlayedAt), (entry) => new Date(entry.at))
 
   return (
-    <div className="flex flex-col gap-6">
+    <DayTimeline>
       {days.map((group) => (
-        // `data-day` tells the timeline which month is being read.
-        <section key={group.day} aria-labelledby={`day-${group.day}`} data-day={group.day}>
-          <h2 id={`day-${group.day}`} className={headingClass}>
-            {formatDayLabel(group.date, now)}
-          </h2>
+        <DayGroup key={group.day} day={group.day} date={group.date} now={now} summary={playsSummary(byDay.get(group.day))}>
           <ol className="flex flex-col divide-y divide-border">
             {group.items.map((entry) =>
               entry.kind === 'play' ? (
@@ -88,16 +90,16 @@ export function HistoryList({
               ),
             )}
           </ol>
-        </section>
+        </DayGroup>
       ))}
-    </div>
+    </DayTimeline>
   )
 }
 
-// Day headings stick under the header, and under Now playing when that's there: the page sets
-// `--now-playing-height` to its height (0 without it).
-const headingClass =
-  'sticky top-[calc(3.5rem+var(--now-playing-height,0px))] z-[1] -mx-4 bg-background/95 px-4 py-2 text-sm font-semibold backdrop-blur md:-mx-8 md:px-8'
+/** "12 plays · 48 min" */
+function playsSummary(day: PlayDay | undefined) {
+  return day && `${day.plays} ${day.plays === 1 ? 'play' : 'plays'} · ${formatListened(day.ms)}`
+}
 
 /**
  * What Spotify is playing right now, above the day groups: history reads on from the present.

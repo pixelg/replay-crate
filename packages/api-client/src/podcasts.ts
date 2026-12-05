@@ -8,6 +8,8 @@ import type { ApiClient, StatsCompare } from './index.ts'
 
 export type ListensPage = InferResponseType<ApiClient['history']['listens']['$get'], 200>
 export type ListenItem = ListensPage['items'][number]
+/** A day's totals over all its listens, for the day's heading in History. */
+export type ListenDay = NonNullable<ListensPage['days']>[number]
 export type EpisodeSummary = ListenItem['episode']
 export type ShowRef = EpisodeSummary['show']
 export type ListenedShow = InferResponseType<ApiClient['history']['listens']['shows']['$get'], 200>['shows'][number]

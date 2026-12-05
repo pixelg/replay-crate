@@ -17,6 +17,7 @@ import { syncRecentlyPlayed } from '../sync/recently-played.ts'
 import { isCalendarDay, onThisDay, TRACKS_PER_YEAR } from './on-this-day.ts'
 import { PlayFilterQuery, playFilter } from './filters.ts'
 import { loadTrackArtists, toContext } from './queries.ts'
+import { PlayDay, playDays } from './days.ts'
 
 const { albums, contexts, plays, syncGaps, tracks } = schema
 
@@ -68,6 +69,7 @@ const listPlays = createRoute({
       limit: z.coerce.number().int().min(1).max(100).default(50),
       offset: z.coerce.number().int().min(0).optional().openapi({ description: 'Plays to skip, for numbered pages.' }),
       order: z.enum(['newest', 'oldest']).default('newest').openapi({ description: '`oldest` lists from the oldest play; with `offset` only.' }),
+      tz: timeZone.optional().openapi({ description: "Return `days`, each page day's totals, with days in this IANA zone.", example: 'Europe/Berlin' }),
     }),
   },
   responses: {
@@ -87,6 +89,11 @@ const listPlays = createRoute({
           description:
             'When the play just after this page was played (null on the last page, and oldest first), so a gap across ' +
             'the page boundary can still be shown. With `offset` only.',
+        }),
+        days: z.array(PlayDay).optional().openapi({
+          description:
+            'Each day (in `tz`) that the page lists plays on, newest first, with every play the filters keep that day, ' +
+            'on this page or not. With `tz` only.',
         }),
       }),
       'A page of plays.',
@@ -354,7 +361,7 @@ export function historyRoutes(deps: AppDeps) {
 
     .openapi({ ...listPlays, middleware: auth }, async (c) => {
       const user = c.var.user
-      const { before, after, limit, offset, order, ...filter } = c.req.valid('query')
+      const { before, after, limit, offset, order, tz, ...filter } = c.req.valid('query')
       if (order === 'oldest' && offset === undefined) {
         return c.json(invalidRequest({ issues: [{ path: ['order'], message: 'List oldest first with offset' }] }), 400)
       }
@@ -457,6 +464,14 @@ export function historyRoutes(deps: AppDeps) {
           })),
           nextCursor: more ? (after ? page[0]! : page.at(-1)!).playedAt.toISOString() : null,
           lastSyncedAt: user.lastSyncedAt?.toISOString() ?? null,
+          ...(tz && {
+            days: await playDays(
+              db,
+              mine,
+              page.map((row) => row.playedAt),
+              tz,
+            ),
+          }),
           ...(offset !== undefined && {
             // plays.track_id is a foreign key, so the joins above drop nothing: this counts the same rows.
             // (`mine` includes the genre and time filters.)
