@@ -302,6 +302,19 @@ describe('history', () => {
       expect(past).toMatchObject({ items: [], total: 3, olderPlayedAt: null })
     })
 
+    it('heads each day of the page with all of that day’s plays, on this page or not', async () => {
+      const all = await json(await get('/api/v1/history/plays'))
+      const ms = all.items.reduce((sum: number, p: { track: { durationMs: number } }) => sum + p.track.durationMs, 0)
+
+      const last = await json(await get('/api/v1/history/plays?limit=2&offset=2&tz=UTC'))
+      expect(last.items).toHaveLength(1)
+      expect(last.days).toEqual([{ date: '2026-09-21', plays: 3, ms }])
+      // In a zone already past midnight, the same plays fall on the next day.
+      const ahead = await json(await get('/api/v1/history/plays?limit=1&tz=Pacific/Kiritimati'))
+      expect(ahead.days).toEqual([{ date: '2026-09-22', plays: 3, ms }])
+      expect(await json(await get('/api/v1/history/plays?limit=1'))).not.toHaveProperty('days')
+    })
+
     it('leaves total out when paging by cursor', async () => {
       const body = await json(await get('/api/v1/history/plays?limit=2'))
       expect(body).not.toHaveProperty('total')

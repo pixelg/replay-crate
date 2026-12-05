@@ -12,6 +12,7 @@ import { refreshFollowedShows } from '../podcasts/shows.ts'
 import { spotifyErrorResponse } from '../spotify/errors.ts'
 import { listenMonths } from '../stats/podcasts.ts'
 import { timeZone } from '../stats/ranges.ts'
+import { ListenDay, listenDays } from './days.ts'
 
 const { episodeListens, episodes, shows } = schema
 
@@ -134,6 +135,11 @@ const listListens = createRoute({
           .int()
           .optional()
           .openapi({ description: 'All listens (rows, with `tz`) matching the filters. With `offset` only.' }),
+        days: z.array(ListenDay).optional().openapi({
+          description:
+            'Each day (in `tz`) that the page lists listens on, newest first, with every listen the filters keep that ' +
+            'day, on this page or not. With `tz` only.',
+        }),
       }),
       'A page of listens.',
     ),
@@ -299,6 +305,14 @@ export function listenRoutes(deps: AppDeps) {
           })),
           nextCursor: rows.length > limit ? listenCursor(page.at(-1)!) : null,
           ...(offset !== undefined && { total: await total() }),
+          ...(tz && {
+            days: await listenDays(
+              db,
+              mine!,
+              page.map((row) => row.endedAt),
+              tz,
+            ),
+          }),
         },
         200,
       )

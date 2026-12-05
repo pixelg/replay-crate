@@ -207,6 +207,8 @@ function useHistoryPlays(page: number, size: PageSize, before: string | undefine
     const pages = infinite.data?.pages ?? []
     return {
       plays: pages.flatMap((p) => p.items),
+      // A day split across pages comes with each; they say the same.
+      days: pages.flatMap((p) => p.days ?? []),
       lastSyncedAt: pages[0]?.lastSyncedAt ?? null,
       total: undefined,
       olderPlayedAt: null,
@@ -219,6 +221,7 @@ function useHistoryPlays(page: number, size: PageSize, before: string | undefine
   }
   return {
     plays: paged.data?.items ?? [],
+    days: paged.data?.days ?? [],
     lastSyncedAt: paged.data?.lastSyncedAt ?? null,
     total: paged.data?.total,
     olderPlayedAt: paged.data?.olderPlayedAt ?? null,
@@ -246,6 +249,7 @@ function useMonthPlays(month: string | undefined, page: number, size: PageSize, 
     // A query not in use may still hold the last page it showed.
     plays: most ? [] : (plays.data?.items ?? []),
     tracks: most ? (tracks.data?.items ?? []) : [],
+    days: most ? [] : (plays.data?.days ?? []),
     lastSyncedAt: plays.data?.lastSyncedAt ?? null,
     total: shown.data?.total,
     olderPlayedAt: (!most && plays.data?.olderPlayedAt) || null,
@@ -283,7 +287,7 @@ function HistoryPage() {
   const monthly = useMonthPlays(month, page, size, view, genre)
   const most = month !== undefined && view.sort === 'most'
   const pageSize = month !== undefined ? monthSize(size) : size
-  const { plays: synced, lastSyncedAt, total, olderPlayedAt, loadMore, isLoadingMore, loadNewer, isLoadingNewer, isPlaceholder } =
+  const { plays: synced, days, lastSyncedAt, total, olderPlayedAt, loadMore, isLoadingMore, loadNewer, isLoadingNewer, isPlaceholder } =
     month === undefined ? latest : { ...monthly, loadMore: undefined, isLoadingMore: false, loadNewer: undefined, isLoadingNewer: false }
   // Read from the present, a track that just finished heads Today until its play is synced. Its
   // genres may not be known yet, so not under a genre filter.
@@ -494,6 +498,7 @@ function HistoryPage() {
                   olderPlayedAt={olderPlayedAt}
                   selection={selected ? { selected, toggle } : undefined}
                   playingTrackId={playingTrackId}
+                  days={days}
                 />
               )}
             </div>
@@ -597,6 +602,7 @@ function useListens(page: number, size: PageSize, filter: ListensFilter, before:
   if (all) {
     return {
       listens: infinite.data?.pages.flatMap((p) => p.items) ?? [],
+      days: infinite.data?.pages.flatMap((p) => p.days ?? []) ?? [],
       total: undefined,
       loadMore: infinite.hasNextPage ? () => void infinite.fetchNextPage() : undefined,
       isLoadingMore: infinite.isFetchingNextPage,
@@ -606,6 +612,7 @@ function useListens(page: number, size: PageSize, filter: ListensFilter, before:
   }
   return {
     listens: paged.data?.items ?? [],
+    days: paged.data?.days ?? [],
     total: paged.data?.total,
     loadMore: undefined,
     isLoadingMore: false,
@@ -625,7 +632,7 @@ function PodcastHistoryPage() {
   const page = search.page ?? 1
   const size = search.size ?? storedPageSize('history')
   const { show, when, before } = search
-  const { listens, total, loadMore, isLoadingMore, isPlaceholder, isPending } = useListens(page, size, listensFilter(show, when), before)
+  const { listens, days, total, loadMore, isLoadingMore, isPlaceholder, isPending } = useListens(page, size, listensFilter(show, when), before)
   const { data: shows = [] } = useQuery(listenedShowsQueryOptions(api))
   const showName = shows.find((known) => known.id === show)?.name
   const playingEpisodeId = usePlayingEpisodeId()
@@ -704,7 +711,7 @@ function PodcastHistoryPage() {
       {listens.length ? (
         <>
           <div className={cn('transition-opacity', isPlaceholder && 'opacity-60')} aria-busy={isPlaceholder}>
-            <ListenList listens={listens} playingEpisodeId={playingEpisodeId} />
+            <ListenList listens={listens} playingEpisodeId={playingEpisodeId} days={days} />
           </div>
           {loadMore && (
             <div className="mt-6 flex justify-center">

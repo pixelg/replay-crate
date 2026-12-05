@@ -1,5 +1,6 @@
 import { createOpenApiHttp } from 'openapi-msw'
-import type { TrackPlaysOverTime } from '@replay-crate/api-client'
+import type { ListenDay, ListenItem, PlayDay, PlayItem, TrackPlaysOverTime } from '@replay-crate/api-client'
+import { localDayKey } from '@replay-crate/core'
 import type { paths } from './api.gen.ts'
 import {
   comparedDays,
@@ -69,6 +70,43 @@ export function pageBy<T>(items: T[], query: { get(name: 'offset' | 'limit'): st
   return { items: items.slice(start, start + limit), rest: { total: items.length }, next: items[start + limit] }
 }
 
+/**
+ * Each day (in the browser's zone, which the app sends as `tz`) that a page shows, with every
+ * matching play that day, as the API heads History's days.
+ */
+function playDays(page: PlayItem[], all: PlayItem[]): PlayDay[] {
+  const shown = new Set(page.map((play) => localDayKey(new Date(play.playedAt))))
+  const days = new Map<string, PlayDay>()
+  for (const play of all) {
+    const date = localDayKey(new Date(play.playedAt))
+    if (!shown.has(date)) continue
+    const day = days.get(date) ?? { date, plays: 0, ms: 0 }
+    days.set(date, { date, plays: day.plays + 1, ms: day.ms + (play.msPlayed ?? play.track.durationMs) })
+  }
+  return [...days.values()]
+}
+
+/** `playDays` for listens: episodes listened to, and the time heard. */
+function listenDays(page: ListenItem[], all: ListenItem[]): ListenDay[] {
+  const shown = new Set(page.map((listen) => localDayKey(new Date(listen.endedAt))))
+  const days = new Map<string, ListenDay>()
+  const episodes = new Map<string, Set<string>>()
+  for (const listen of all) {
+    const date = localDayKey(new Date(listen.endedAt))
+    if (!shown.has(date)) continue
+    const ids = episodes.get(date) ?? new Set<string>()
+    episodes.set(date, ids.add(listen.episode.id))
+    const day = days.get(date) ?? { date, episodes: 0, ms: 0, approximate: false }
+    days.set(date, {
+      date,
+      episodes: ids.size,
+      ms: day.ms + listen.listenedMs,
+      approximate: day.approximate || listen.source === 'estimate' || listen.approximate === true,
+    })
+  }
+  return [...days.values()]
+}
+
 /** A signed-in user with some history: every endpoint the app reads answers with fixtures. */
 export const handlers = {
   system: [
@@ -104,7 +142,8 @@ export const handlers = {
       )
       const { items, rest, next } = pageBy(matching, query)
       const older = 'total' in rest ? { olderPlayedAt: next?.playedAt ?? null } : {}
-      return response(200).json({ ...playsPage, items, ...rest, ...older })
+      const days = query.get('tz') ? { days: playDays(items, matching) } : {}
+      return response(200).json({ ...playsPage, items, ...rest, ...older, ...days })
     }),
     http.post('/api/v1/history/sync', ({ response }) =>
       response(200).json({ status: 'skipped', inserted: 0, lastSyncedAt: playsPage.lastSyncedAt!, missedPlays: false }),
@@ -132,7 +171,8 @@ export const handlers = {
           (!until || Date.parse(listen.endedAt) < Date.parse(until)),
       )
       const { items, rest } = pageBy(matching, query)
-      return response(200).json({ ...listensPage, items, ...rest })
+      const days = query.get('tz') ? { days: listenDays(items, matching) } : {}
+      return response(200).json({ ...listensPage, items, ...rest, ...days })
     }),
     http.post('/api/v1/history/listens/sync', ({ response }) => response(200).json({ total: 2, refreshed: 2, estimated: 0 })),
     http.get('/api/v1/history/listens/shows', ({ response }) => response(200).json({ shows: listenedShows })),

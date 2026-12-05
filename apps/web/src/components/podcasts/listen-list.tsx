@@ -1,9 +1,10 @@
-import { type ListenItem, type PlayerItem } from '@replay-crate/api-client'
-import { formatDayLabel, groupByDay } from '@replay-crate/core'
+import { type ListenDay, type ListenItem, type PlayerItem } from '@replay-crate/api-client'
+import { groupByDay } from '@replay-crate/core'
 import { AudioLines, Pause } from 'lucide-react'
 import type { Ref } from 'react'
 import { cn } from 'cn'
 import { AlbumArt } from '../album-art.tsx'
+import { DayGroup, DayTimeline } from '../day-timeline.tsx'
 import { EpisodeRating } from '../star-rating.tsx'
 import { playingRing, TrackRow } from '../track-row.tsx'
 import { formatListened } from '../../lib/podcast-format.ts'
@@ -12,10 +13,6 @@ import { EpisodeActions } from './episode-actions.tsx'
 
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 const sinceFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })
-
-// Day headings stick under the header, and under Now playing when that's there (see HistoryList).
-const headingClass =
-  'sticky top-[calc(3.5rem+var(--now-playing-height,0px))] z-[1] -mx-4 bg-background/95 px-4 py-2 text-sm font-semibold backdrop-blur md:-mx-8 md:px-8'
 
 /** The right-hand column: a steady width, so the ratings line up down the list. */
 const timeClass = 'shrink-0 text-right text-xs text-muted-foreground tabular-nums @2xl:w-24'
@@ -31,20 +28,21 @@ export function ListenList({
   listens,
   playingEpisodeId = null,
   now = new Date(),
+  days: totals = [],
 }: {
   listens: ListenItem[]
+  /** Each day's totals over all its listens, from the API: a day can go on past this page. */
+  days?: ListenDay[]
   /** Rows of the episode Spotify is playing right now are marked. */
   playingEpisodeId?: string | null
   now?: Date
 }) {
+  const byDay = new Map(totals.map((day) => [day.date, day]))
   const days = groupByDay(listens, (listen) => new Date(listen.endedAt)).map((group) => ({ ...group, items: byEpisode(group.items) }))
   return (
-    <div className="flex flex-col gap-6">
+    <DayTimeline>
       {days.map((group) => (
-        <section key={group.day} aria-labelledby={`day-${group.day}`} data-day={group.day}>
-          <h2 id={`day-${group.day}`} className={headingClass}>
-            {formatDayLabel(group.date, now)}
-          </h2>
+        <DayGroup key={group.day} day={group.day} date={group.date} now={now} summary={listensSummary(byDay.get(group.day))}>
           <ol className="flex flex-col divide-y divide-border">
             {group.items.map((listen) => (
               <li key={listen.id}>
@@ -52,10 +50,15 @@ export function ListenList({
               </li>
             ))}
           </ol>
-        </section>
+        </DayGroup>
       ))}
-    </div>
+    </DayTimeline>
   )
+}
+
+/** "3 episodes · ~1 h 12 min", with ~ when some of it is estimated. */
+function listensSummary(day: ListenDay | undefined) {
+  return day && `${day.episodes} ${day.episodes === 1 ? 'episode' : 'episodes'} · ${day.approximate ? '~' : ''}${formatListened(day.ms)}`
 }
 
 type DayListen = ListenItem & {

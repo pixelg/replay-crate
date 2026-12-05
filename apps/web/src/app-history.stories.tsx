@@ -24,6 +24,8 @@ export const History = meta.story({
     // The file's first story also loads the app cold, which a busy CI runner can take a while over.
     await expect(await canvas.findByRole('heading', { level: 1, name: 'History' }, { timeout: 15_000 })).toBeVisible()
     await expect(await canvas.findByRole('heading', { name: 'Today' })).toBeVisible()
+    // Each day is headed with its date and what it held: all its plays, on this page or not.
+    await expect(canvas.getByRole('region', { name: 'Today' })).toHaveTextContent('Oct 14 · 2 plays · 7 min')
     // The automatic sync on open may still be running ("Syncing…"); wait for it to settle.
     await expect(await canvas.findByRole('button', { name: 'Sync' })).toBeEnabled()
   },
@@ -321,7 +323,8 @@ export const HistoryNowPlayingSticks = meta.story({
     const header = canvas.getByRole('banner').getBoundingClientRect()
     await waitFor(() => expect(nowPlaying.getBoundingClientRect().top).toBeCloseTo(header.bottom, 0))
     // ...and day headings stick under it rather than behind it.
-    const day = main.getAllByRole('heading', { level: 2 }).find((heading) => heading.id.startsWith('day-'))!
+    // The heading sticks with its rail node and day totals, in the bar around it.
+    const day = main.getAllByRole('heading', { level: 2 }).find((heading) => heading.id.startsWith('day-'))!.parentElement!
     await waitFor(() => expect(parseFloat(getComputedStyle(day).top)).toBeCloseTo(header.height + nowPlaying.offsetHeight, 0))
     window.scrollTo(0, 0)
   },

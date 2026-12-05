@@ -14,6 +14,8 @@ export type ApiClient = ReturnType<typeof hc<AppType>>['api']['v1']
 
 export type PlaysPage = InferResponseType<ApiClient['history']['plays']['$get'], 200>
 export type PlayItem = PlaysPage['items'][number]
+/** A day's totals over all its plays, for the day's heading in History. */
+export type PlayDay = NonNullable<PlaysPage['days']>[number]
 export type PlayContext = NonNullable<PlayItem['context']>
 export type HistoryTimeline = InferResponseType<ApiClient['history']['timeline']['$get'], 200>
 export type TimelineMonth = HistoryTimeline['months'][number]
@@ -136,6 +138,9 @@ const filterQuery = ({ genre, since, until, rated, newSince, context }: PlaysFil
   ...(context && { context }),
 })
 
+/** The zone History's days are in, so each page comes with its days' totals (`days`). */
+const playsTz = () => ({ tz: Intl.DateTimeFormat().resolvedOptions().timeZone })
+
 /** The filter as a query key part: the same filter, the same key. */
 const filterKey = ({ genre, since, until, rated, newSince, context }: PlaysFilter) => ({
   genre: genre ?? null,
@@ -157,7 +162,7 @@ export const playsInfiniteQueryOptions = (api: ApiClient, from?: string, filter:
     queryKey: ['plays', 'infinite', from ?? null, filterKey(filter)],
     queryFn: async ({ pageParam }): Promise<PlaysPage> => {
       const endpoint = 'GET /api/v1/history/plays'
-      const res = await send(endpoint, () => api.history.plays.$get({ query: { ...pageParam, ...filterQuery(filter) } }))
+      const res = await send(endpoint, () => api.history.plays.$get({ query: { ...pageParam, ...filterQuery(filter), ...playsTz() } }))
       return expectOk(res, endpoint)
     },
     initialPageParam: (from ? { before: from } : null) as PlaysCursor,
@@ -195,7 +200,7 @@ export const playsPageQueryOptions = (
     queryKey: ['plays', 'page', { page, size, order, ...filterKey(filter) }],
     queryFn: async (): Promise<PlaysPage> => {
       const endpoint = 'GET /api/v1/history/plays'
-      const query = { limit: String(size), offset: String((page - 1) * size), ...(order === 'oldest' && { order }), ...filterQuery(filter) }
+      const query = { limit: String(size), offset: String((page - 1) * size), ...(order === 'oldest' && { order }), ...filterQuery(filter), ...playsTz() }
       return expectOk(await send(endpoint, () => api.history.plays.$get({ query })), endpoint)
     },
     placeholderData: keepPreviousData,

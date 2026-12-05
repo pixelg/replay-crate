@@ -104,6 +104,8 @@ describe('episodes, shows and listens', () => {
       expect(first).toMatchObject({ total: 2, items: [{ episode: { id: 'news' }, approximate: false }] })
       const second = await get('/history/listens?tz=UTC&limit=1&offset=1')
       expect(second.items).toMatchObject([{ episode: { id: 'talk' }, listenedMs: 10 * MIN }])
+      // Its day is headed with the whole day: both episodes, all the time heard.
+      expect(second.days).toEqual([{ date: expect.stringMatching(/^\d{4}-\d\d-\d\d$/), episodes: 2, ms: 12 * MIN, approximate: false }])
 
       // By cursor too: the talk's two listens come as one row, after the news.
       const byCursor = await get('/history/listens?tz=UTC&limit=1')
