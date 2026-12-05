@@ -124,12 +124,12 @@ function NewPlaylistPage() {
       </Link>
       <PageHeader title="New playlist" description="Build one from your listening history, then save it to Spotify." />
 
-      <div className="overflow-x-auto">
-        <Segmented label="Playlist type" value={kind} onChange={setKind} options={kinds} />
-      </div>
-      {/* Wide screens: the rest of the choices on the left (staying in view), the preview beside them. */}
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
+      {/* Wide screens: the choices on the left, as wide as the type picker (about 38rem) and staying in view, the preview beside them. */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,38rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
         <div className="flex flex-col gap-6 xl:sticky xl:top-18">
+          <div className="overflow-x-auto">
+            <Segmented label="Playlist type" value={kind} onChange={setKind} options={kinds} />
+          </div>
           <section className="flex flex-col gap-4" aria-label="What goes in it">
             <p className="text-sm text-muted-foreground">{hints[kind]}</p>
             {kind === 'top_rated' && (
@@ -297,11 +297,11 @@ function NewEpisodePlaylistPage() {
       </Link>
       <PageHeader title="New playlist" description="Line up episodes from your podcast listening, then save the playlist to Spotify." />
 
-      <div className="overflow-x-auto">
-        <Segmented label="Playlist type" value={kind} onChange={setKind} options={episodeKinds} />
-      </div>
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,38rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
         <div className="flex flex-col gap-6 xl:sticky xl:top-18">
+          <div className="overflow-x-auto">
+            <Segmented label="Playlist type" value={kind} onChange={setKind} options={episodeKinds} />
+          </div>
           <section className="flex flex-col gap-4" aria-label="What goes in it">
             <p className="text-sm text-muted-foreground">{episodeHints[kind]}</p>
             {kind === 'top_rated' && (
