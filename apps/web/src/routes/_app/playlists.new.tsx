@@ -124,50 +124,55 @@ function NewPlaylistPage() {
       </Link>
       <PageHeader title="New playlist" description="Build one from your listening history, then save it to Spotify." />
 
-      <section className="flex flex-col gap-4" aria-label="What goes in it">
-        <div className="overflow-x-auto">
-          <Segmented label="Playlist type" value={kind} onChange={setKind} options={kinds} />
-        </div>
-        <p className="text-sm text-muted-foreground">{hints[kind]}</p>
-        {kind === 'top_rated' && (
-          <div className="overflow-x-auto">
-            <Segmented label="Minimum rating" value={minRating} onChange={setMinRating} options={minRatings} />
-          </div>
-        )}
-        {(kind === 'top' || kind === 'recent') && (
-          <div className="overflow-x-auto">
-            <Segmented label="Time range" value={range} onChange={setRange} options={ranges} />
-          </div>
-        )}
-        {kind !== 'empty' && <GenrePicker genres={genres} value={genre} onChange={setGenre} />}
-        {kind !== 'empty' && (
-          <div className="flex items-center gap-3 text-sm">
-            <span className="text-muted-foreground">Up to</span>
-            <Segmented label="Number of tracks" value={size} onChange={setSize} options={sizes} />
-            <span className="text-muted-foreground">tracks</span>
-          </div>
-        )}
-      </section>
+      <div className="overflow-x-auto">
+        <Segmented label="Playlist type" value={kind} onChange={setKind} options={kinds} />
+      </div>
+      {/* Wide screens: the rest of the choices on the left (staying in view), the preview beside them. */}
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
+        <div className="flex flex-col gap-6 xl:sticky xl:top-18">
+          <section className="flex flex-col gap-4" aria-label="What goes in it">
+            <p className="text-sm text-muted-foreground">{hints[kind]}</p>
+            {kind === 'top_rated' && (
+              <div className="overflow-x-auto">
+                <Segmented label="Minimum rating" value={minRating} onChange={setMinRating} options={minRatings} />
+              </div>
+            )}
+            {(kind === 'top' || kind === 'recent') && (
+              <div className="overflow-x-auto">
+                <Segmented label="Time range" value={range} onChange={setRange} options={ranges} />
+              </div>
+            )}
+            {kind !== 'empty' && <GenrePicker genres={genres} value={genre} onChange={setGenre} />}
+            {kind !== 'empty' && (
+              <div className="flex items-center gap-3 text-sm">
+                <span className="text-muted-foreground">Up to</span>
+                <Segmented label="Number of tracks" value={size} onChange={setSize} options={sizes} />
+                <span className="text-muted-foreground">tracks</span>
+              </div>
+            )}
+          </section>
 
-      <section className="flex max-w-md flex-col gap-4" aria-label="Details">
-        <TextField
-          label="Name"
-          value={name ?? suggestedName}
-          onChange={(event) => setName(event.target.value)}
-          maxLength={100}
-        />
-        <p className="text-xs text-muted-foreground">
-          Spotify makes playlists created by apps public. You can make it private in the Spotify app afterwards.
-        </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={() => create.mutate({ name: finalName, trackIds: tracks.map((track) => track.id) })} disabled={!canCreate}>
-            {create.isPending ? 'Creating…' : kind === 'empty' ? 'Create playlist' : `Create with ${tracks.length} tracks`}
-          </Button>
-          {create.error && <InlineError error={create.error} action="Creating the playlist" />}
-        </div>
-      </section>
+          <section className="flex flex-col gap-4" aria-label="Details">
+            <TextField
+              label="Name"
+              value={name ?? suggestedName}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={100}
+            />
+            <p className="text-xs text-muted-foreground">
+              Spotify makes playlists created by apps public. You can make it private in the Spotify app afterwards.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button onClick={() => create.mutate({ name: finalName, trackIds: tracks.map((track) => track.id) })} disabled={!canCreate}>
+                {create.isPending ? 'Creating…' : kind === 'empty' ? 'Create playlist' : `Create with ${tracks.length} tracks`}
+              </Button>
+              {create.error && <InlineError error={create.error} action="Creating the playlist" />}
+            </div>
+          </section>
 
-      {rule && <Preview tracks={tracks} isLoading={preview.isPending} error={preview.error} />}
+        </div>
+        {rule ? <Preview tracks={tracks} isLoading={preview.isPending} error={preview.error} /> : <div aria-hidden className="hidden xl:block" />}
+      </div>
     </div>
   )
 }
@@ -292,63 +297,71 @@ function NewEpisodePlaylistPage() {
       </Link>
       <PageHeader title="New playlist" description="Line up episodes from your podcast listening, then save the playlist to Spotify." />
 
-      <section className="flex flex-col gap-4" aria-label="What goes in it">
-        <div className="overflow-x-auto">
-          <Segmented label="Playlist type" value={kind} onChange={setKind} options={episodeKinds} />
-        </div>
-        <p className="text-sm text-muted-foreground">{episodeHints[kind]}</p>
-        {kind === 'top_rated' && (
-          <div className="overflow-x-auto">
-            <Segmented label="Minimum rating" value={minRating} onChange={setMinRating} options={minRatings} />
-          </div>
-        )}
-        {kind === 'recently_played' && (
-          <div className="overflow-x-auto">
-            <Segmented label="Time range" value={range} onChange={setRange} options={ranges} />
-          </div>
-        )}
-        {kind === 'unfinished' && (
-          <label className="flex w-fit items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={followedOnly}
-              onChange={(event) => setFollowedOnly(event.target.checked)}
-              className="size-4 accent-primary"
-            />
-            Only shows you follow
-          </label>
-        )}
-        {kind === 'newest_from_shows' && (
-          <div className="overflow-x-auto">
-            <Segmented label="Released within" value={days} onChange={setDays} options={newWithin} />
-          </div>
-        )}
-        {kind !== 'empty' && (
-          <div className="flex items-center gap-3 text-sm">
-            <span className="text-muted-foreground">Up to</span>
-            <Segmented label="Number of episodes" value={size} onChange={setSize} options={sizes} />
-            <span className="text-muted-foreground">episodes</span>
-          </div>
-        )}
-      </section>
+      <div className="overflow-x-auto">
+        <Segmented label="Playlist type" value={kind} onChange={setKind} options={episodeKinds} />
+      </div>
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] xl:items-start xl:gap-10">
+        <div className="flex flex-col gap-6 xl:sticky xl:top-18">
+          <section className="flex flex-col gap-4" aria-label="What goes in it">
+            <p className="text-sm text-muted-foreground">{episodeHints[kind]}</p>
+            {kind === 'top_rated' && (
+              <div className="overflow-x-auto">
+                <Segmented label="Minimum rating" value={minRating} onChange={setMinRating} options={minRatings} />
+              </div>
+            )}
+            {kind === 'recently_played' && (
+              <div className="overflow-x-auto">
+                <Segmented label="Time range" value={range} onChange={setRange} options={ranges} />
+              </div>
+            )}
+            {kind === 'unfinished' && (
+              <label className="flex w-fit items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={followedOnly}
+                  onChange={(event) => setFollowedOnly(event.target.checked)}
+                  className="size-4 accent-primary"
+                />
+                Only shows you follow
+              </label>
+            )}
+            {kind === 'newest_from_shows' && (
+              <div className="overflow-x-auto">
+                <Segmented label="Released within" value={days} onChange={setDays} options={newWithin} />
+              </div>
+            )}
+            {kind !== 'empty' && (
+              <div className="flex items-center gap-3 text-sm">
+                <span className="text-muted-foreground">Up to</span>
+                <Segmented label="Number of episodes" value={size} onChange={setSize} options={sizes} />
+                <span className="text-muted-foreground">episodes</span>
+              </div>
+            )}
+          </section>
 
-      <section className="flex max-w-md flex-col gap-4" aria-label="Details">
-        <TextField label="Name" value={name ?? suggestedName} onChange={(event) => setName(event.target.value)} maxLength={100} />
-        <p className="text-xs text-muted-foreground">
-          Spotify makes playlists created by apps public. You can make it private in the Spotify app afterwards.
-        </p>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            onClick={() => create.mutate({ name: finalName, trackIds: [], episodeIds: episodes.map((episode) => episode.id) })}
-            disabled={!canCreate}
-          >
-            {create.isPending ? 'Creating…' : kind === 'empty' ? 'Create playlist' : `Create with ${episodes.length} episodes`}
-          </Button>
-          {create.error && <InlineError error={create.error} action="Creating the playlist" />}
-        </div>
-      </section>
+          <section className="flex flex-col gap-4" aria-label="Details">
+            <TextField label="Name" value={name ?? suggestedName} onChange={(event) => setName(event.target.value)} maxLength={100} />
+            <p className="text-xs text-muted-foreground">
+              Spotify makes playlists created by apps public. You can make it private in the Spotify app afterwards.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                onClick={() => create.mutate({ name: finalName, trackIds: [], episodeIds: episodes.map((episode) => episode.id) })}
+                disabled={!canCreate}
+              >
+                {create.isPending ? 'Creating…' : kind === 'empty' ? 'Create playlist' : `Create with ${episodes.length} episodes`}
+              </Button>
+              {create.error && <InlineError error={create.error} action="Creating the playlist" />}
+            </div>
+          </section>
 
-      {rule && <EpisodePreview episodes={episodes} isLoading={preview.isPending} error={preview.error} />}
+        </div>
+        {rule ? (
+          <EpisodePreview episodes={episodes} isLoading={preview.isPending} error={preview.error} />
+        ) : (
+          <div aria-hidden className="hidden xl:block" />
+        )}
+      </div>
     </div>
   )
 }
