@@ -46,7 +46,7 @@ export function DayGroup({
           aria-hidden
           className={cn('size-3 shrink-0 rounded-full border-2 border-primary', today ? 'bg-primary' : 'bg-background')}
         />
-        <h2 id={`day-${day}`} className="text-base font-semibold">
+        <h2 id={`day-${day}`} className="text-lg font-semibold">
           {label}
         </h2>
         <p className="min-w-0 truncate text-xs text-muted-foreground">
