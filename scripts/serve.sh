@@ -18,6 +18,7 @@ if [ -n "$(cd apps/api && node_modules/.bin/varlock printenv ELASTICSEARCH_URL)"
 fi
 ./scripts/check-pgdata.sh
 docker compose up --detach --wait "${services[@]}"
+./scripts/check-pgdata.sh --running
 
 export API_PORT=4173
 origin="${REPLAY_CRATE_ORIGIN:-http://127.0.0.1:4173}"
