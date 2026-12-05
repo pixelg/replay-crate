@@ -103,6 +103,17 @@ describe('artist genres', () => {
     expect(await ctx.db.select().from(jobs)).toEqual([])
   })
 
+  it('goes straight to MusicBrainz when the Last.fm key needs Pro', async () => {
+    await addArtists(['a', 'Linked'])
+    ctx.metadata.addToMusicBrainz({ mbid: 'mb-3', name: 'Linked', spotifyId: 'a', genres: { funk: 1 } })
+    ctx.lastfm.getArtistTopTags.mockRejectedValue(new MetadataApiError(402, 'Last.fm error 33: Pro Required'))
+    await lookUp('a')
+
+    expect(await genresOf('a')).toEqual([{ name: 'funk', weight: 100, source: 'musicbrainz' }])
+    expect(ctx.lastfm.getArtistTopTags).toHaveBeenCalledTimes(1)
+    expect(await ctx.db.select().from(jobs)).toEqual([])
+  })
+
   it('goes straight to MusicBrainz without a Last.fm key', async () => {
     ctx.deps.lastfm = undefined
     await addArtists(['a', 'Linked'])

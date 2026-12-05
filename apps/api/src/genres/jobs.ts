@@ -102,7 +102,13 @@ export const genreHandlers: Record<(typeof GENRE_KINDS)[number], Handler> = {
       if (!artist) return
       // The key was removed since this was queued: straight on to MusicBrainz.
       if (!deps.lastfm) return next(deps, 'genres-mb-id', id)
-      const found = await saveTags(deps, id, await deps.lastfm.getArtistTopTags(artist.name), 'lastfm')
+      const tags = await deps.lastfm.getArtistTopTags(artist.name).catch((error: unknown) => {
+        // The key's owner has no Pro subscription: retrying can't help, so MusicBrainz it is.
+        // Each artist still asks once, so Last.fm is used again as soon as there is one.
+        if (error instanceof MetadataApiError && error.status === 402) return []
+        throw error
+      })
+      const found = await saveTags(deps, id, tags, 'lastfm')
       if (!found) await next(deps, 'genres-mb-id', id)
     },
     // Last.fm doesn't know the name (or kept failing on it).

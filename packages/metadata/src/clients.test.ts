@@ -61,6 +61,13 @@ describe('Last.fm artist.getTopTags', () => {
     for (const code of [2, 3, 5, 7]) expect(await statusFor(code)).toBe(400)
   })
 
+  it('says when the key needs Last.fm Pro, whatever the HTTP status', async () => {
+    for (const status of [200, 403]) {
+      const fetchFn = fetchReturning(json(status, { error: 33, message: 'Pro Required' }))
+      expect(await errorOf(getArtistTopTags('a', { apiKey: 'k', fetchFn }))).toMatchObject({ status: 402 })
+    }
+  })
+
   it('reports a failed response that has no error body', async () => {
     const error = await errorOf(getArtistTopTags('a', { apiKey: 'k', fetchFn: fetchReturning(new Response('Bad Gateway', { status: 502 })) }))
     expect(error).toMatchObject({ status: 502 })
