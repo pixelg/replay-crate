@@ -1,6 +1,6 @@
 import { z } from '@hono/zod-openapi'
 import { schema, type Db } from '@replay-crate/db'
-import { and, desc, eq, gt, gte, isNotNull, max, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, gte, inArray, isNotNull, max, or, sql } from 'drizzle-orm'
 import { loadEpisodeSummaries } from '../podcasts/present.ts'
 import { RANGES } from './rules.ts'
 
@@ -22,7 +22,11 @@ const rangeLabels: Record<keyof typeof RANGES, string> = {
 export const episodeRule = z
   .discriminatedUnion('kind', [
     /** Started but not finished, the most recently listened first: a queue to get back to. */
-    z.object({ kind: z.literal('unfinished'), limit }),
+    z.object({
+      kind: z.literal('unfinished'),
+      followedOnly: z.boolean().default(false).openapi({ description: 'Only episodes of shows the user follows.' }),
+      limit,
+    }),
     /** The unfinished latest episodes of the shows the user follows, newest release first. */
     z.object({ kind: z.literal('newest_from_shows'), days: z.number().int().min(1).max(365).default(14), limit }),
     /** Listened to in a time range, the latest first. */
@@ -46,12 +50,20 @@ export async function evaluateEpisodeRule(db: Db, userId: string, rule: EpisodeR
         .from(episodes)
         .innerJoin(episodeProgress, progressJoin)
         .leftJoin(episodeListens, and(eq(episodeListens.episodeId, episodes.id), eq(episodeListens.userId, userId)))
-        .where(and(eq(episodeProgress.fullyPlayed, false), gt(episodeProgress.resumePositionMs, 0)))
+        .where(
+          and(
+            eq(episodeProgress.fullyPlayed, false),
+            gt(episodeProgress.resumePositionMs, 0),
+            rule.followedOnly
+              ? inArray(episodes.showId, db.select({ showId: userShows.showId }).from(userShows).where(eq(userShows.userId, userId)))
+              : undefined,
+          ),
+        )
         .groupBy(episodes.id, episodeProgress.updatedAt)
         .orderBy(sql`${lastListen} desc nulls last`, desc(episodeProgress.updatedAt))
         .limit(rule.limit)
       ids = rows.map((row) => row.id)
-      suggestedName = 'Unfinished episodes'
+      suggestedName = rule.followedOnly ? 'Unfinished from your shows' : 'Unfinished episodes'
       break
     }
     case 'newest_from_shows': {

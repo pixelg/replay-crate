@@ -1,4 +1,12 @@
-import { previewEpisodeRule, previewRule, type EpisodePlaylistRule, type EpisodeRulePreview, type PlaylistRule, type RulePreview } from '@replay-crate/api-client'
+import {
+  genresQueryOptions,
+  previewEpisodeRule,
+  previewRule,
+  type EpisodePlaylistRule,
+  type EpisodeRulePreview,
+  type PlaylistRule,
+  type RulePreview,
+} from '@replay-crate/api-client'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowLeft, ListMusic, Podcast } from 'lucide-react'
@@ -9,6 +17,7 @@ import { InlineError } from '../../components/inline-error.tsx'
 import { PageHeader } from '../../components/page-header.tsx'
 import { Button } from '../../components/ui/button.tsx'
 import { Segmented } from '../../components/ui/segmented.tsx'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select.tsx'
 import { TextField } from '../../components/ui/text-field.tsx'
 import { api } from '../../lib/api.ts'
 import { useMode } from '../../lib/mode.ts'
@@ -66,17 +75,18 @@ const sizes = [
   { value: '100', label: '100' },
 ] as const
 
-function toRule(kind: Kind, range: Range, limit: number, minRating: number): PlaylistRule | null {
+function toRule(kind: Kind, range: Range, limit: number, minRating: number, genre: number | undefined): PlaylistRule | null {
+  const only = genre === undefined ? {} : { genre }
   switch (kind) {
     case 'top':
     case 'recent':
-      return { kind, range, limit }
+      return { kind, range, limit, ...only }
     case 'on_repeat':
-      return { kind, limit }
+      return { kind, limit, ...only }
     case 'forgotten':
-      return { kind, minPlays: 5, idleDays: 90, limit }
+      return { kind, minPlays: 5, idleDays: 90, limit, ...only }
     case 'top_rated':
-      return { kind, minRating, limit }
+      return { kind, minRating, limit, ...only }
     case 'empty':
       return null
   }
@@ -89,8 +99,10 @@ function NewPlaylistPage() {
   const [minRating, setMinRating] = useState<MinRating>('4')
   const [size, setSize] = useState<(typeof sizes)[number]['value']>('50')
   const [name, setName] = useState<string | null>(null)
+  const [genre, setGenre] = useState<number | undefined>(undefined)
+  const { data: genres } = useQuery(genresQueryOptions(api))
 
-  const rule = toRule(kind, range, Number(size), Number(minRating))
+  const rule = toRule(kind, range, Number(size), Number(minRating), genre)
   const preview = useQuery({
     queryKey: ['rule-preview', rule],
     queryFn: () => previewRule(api, rule!),
@@ -127,6 +139,7 @@ function NewPlaylistPage() {
             <Segmented label="Time range" value={range} onChange={setRange} options={ranges} />
           </div>
         )}
+        {kind !== 'empty' && <GenrePicker genres={genres} value={genre} onChange={setGenre} />}
         {kind !== 'empty' && (
           <div className="flex items-center gap-3 text-sm">
             <span className="text-muted-foreground">Up to</span>
@@ -159,6 +172,50 @@ function NewPlaylistPage() {
   )
 }
 
+/**
+ * Only tracks of one genre (any of their artists'), or all of them: the genres in the user's plays,
+ * most played first, as History lists them.
+ */
+function GenrePicker({
+  genres,
+  value,
+  onChange,
+}: {
+  genres: Array<{ id: number; name: string; playCount: number }> | undefined
+  value: number | undefined
+  onChange: (genre: number | undefined) => void
+}) {
+  const items = [
+    { value: 'all', label: 'All genres' },
+    ...(genres ?? []).map((known) => ({ value: String(known.id), label: known.name, count: known.playCount })),
+  ]
+  const none = genres !== undefined && genres.length === 0
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <span className="text-muted-foreground">Genre</span>
+      <Select
+        items={items}
+        value={value === undefined ? 'all' : String(value)}
+        onValueChange={(next) => onChange(next && next !== 'all' ? Number(next) : undefined)}
+        disabled={none}
+      >
+        <SelectTrigger className="w-56" size="sm" aria-label="Genre">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent className="max-h-80 rounded-xl">
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value} className="rounded-lg">
+              {item.label}
+              {'count' in item && <span className="ms-auto ps-3 text-xs text-muted-foreground tabular-nums">{item.count.toLocaleString()}</span>}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {none && <span className="text-xs text-muted-foreground">Genres fill in as Replay Crate looks up your artists.</span>}
+    </div>
+  )
+}
+
 type EpisodeKind = EpisodePlaylistRule['kind'] | 'empty'
 
 const episodeKinds = [
@@ -183,10 +240,17 @@ const newWithin = [
   { value: '30', label: 'A month' },
 ] as const
 
-function toEpisodeRule(kind: EpisodeKind, range: Range, limit: number, minRating: number, days: number): EpisodePlaylistRule | null {
+function toEpisodeRule(
+  kind: EpisodeKind,
+  range: Range,
+  limit: number,
+  minRating: number,
+  days: number,
+  followedOnly: boolean,
+): EpisodePlaylistRule | null {
   switch (kind) {
     case 'unfinished':
-      return { kind, limit }
+      return { kind, limit, followedOnly }
     case 'newest_from_shows':
       return { kind, days, limit }
     case 'recently_played':
@@ -206,8 +270,9 @@ function NewEpisodePlaylistPage() {
   const [days, setDays] = useState<(typeof newWithin)[number]['value']>('14')
   const [size, setSize] = useState<(typeof sizes)[number]['value']>('25')
   const [name, setName] = useState<string | null>(null)
+  const [followedOnly, setFollowedOnly] = useState(false)
 
-  const rule = toEpisodeRule(kind, range, Number(size), Number(minRating), Number(days))
+  const rule = toEpisodeRule(kind, range, Number(size), Number(minRating), Number(days), followedOnly)
   const preview = useQuery({
     queryKey: ['episode-rule-preview', rule],
     queryFn: () => previewEpisodeRule(api, rule!),
@@ -241,6 +306,17 @@ function NewEpisodePlaylistPage() {
           <div className="overflow-x-auto">
             <Segmented label="Time range" value={range} onChange={setRange} options={ranges} />
           </div>
+        )}
+        {kind === 'unfinished' && (
+          <label className="flex w-fit items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={followedOnly}
+              onChange={(event) => setFollowedOnly(event.target.checked)}
+              className="size-4 accent-primary"
+            />
+            Only shows you follow
+          </label>
         )}
         {kind === 'newest_from_shows' && (
           <div className="overflow-x-auto">

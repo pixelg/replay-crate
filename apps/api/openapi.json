@@ -1792,6 +1792,11 @@
                   "unfinished"
                 ]
               },
+              "followedOnly": {
+                "type": "boolean",
+                "default": false,
+                "description": "Only episodes of shows the user follows."
+              },
               "limit": {
                 "type": "integer",
                 "minimum": 1,
@@ -7353,6 +7358,11 @@
                             ],
                             "default": "30d"
                           },
+                          "genre": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
+                          },
                           "limit": {
                             "type": "integer",
                             "minimum": 5,
@@ -7384,6 +7394,11 @@
                             ],
                             "default": "7d"
                           },
+                          "genre": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
+                          },
                           "limit": {
                             "type": "integer",
                             "minimum": 5,
@@ -7403,6 +7418,11 @@
                             "enum": [
                               "on_repeat"
                             ]
+                          },
+                          "genre": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
                           },
                           "limit": {
                             "type": "integer",
@@ -7436,6 +7456,11 @@
                             "maximum": 3650,
                             "default": 90
                           },
+                          "genre": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
+                          },
                           "limit": {
                             "type": "integer",
                             "minimum": 5,
@@ -7461,6 +7486,11 @@
                             "minimum": 1,
                             "maximum": 5,
                             "default": 4
+                          },
+                          "genre": {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
                           },
                           "limit": {
                             "type": "integer",

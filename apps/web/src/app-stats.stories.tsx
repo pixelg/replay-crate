@@ -312,6 +312,8 @@ export const StatsPicksWhatToCompare = meta.story({
     await userEvent.click(canvas.getByRole('combobox', { name: 'Compare with' }))
     await userEvent.click(await screen.findByRole('option', { name: 'Off' }))
     await waitFor(() => expect(tile(canvas, 'Plays').queryByText(/ vs /)).toBeNull())
+    // The list closes before the accessibility check runs.
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
   },
 })
 

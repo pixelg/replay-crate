@@ -1,6 +1,6 @@
 import { schema } from '@replay-crate/db'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { saveProgress } from '../podcasts/catalog.ts'
+import { saveProgress, upsertEpisodes } from '../podcasts/catalog.ts'
 import { createTestContext, episode, track } from '../testing.ts'
 
 const ORIGIN = 'http://127.0.0.1:5173'
@@ -105,6 +105,19 @@ describe('episode playlists', () => {
       expect(await preview({ kind: 'unfinished' })).toEqual({ name: 'Unfinished episodes', ids: ['talk', 'chat'] })
       await saveProgress(ctx.db, { userId: 'pixelg', episodeId: 'talk', resumePositionMs: 60 * MIN, fullyPlayed: true }, new Date())
       expect((await preview({ kind: 'unfinished' })).ids).toEqual(['chat'])
+    })
+
+    it('can keep to the shows you follow', async () => {
+      await upsertEpisodes(ctx.db, [episode('aside', { name: 'Aside', show: ['other', 'Other Show'] })])
+      ctx.library.followShow(talk.show, talk, chat)
+      expect((await send('POST', '/shows/sync')).status).toBe(200)
+      await listen('aside', '2026-09-20T10:00:00Z')
+      await listen('chat', '2026-09-19T10:00:00Z')
+      for (const id of ['aside', 'chat']) {
+        await saveProgress(ctx.db, { userId: 'pixelg', episodeId: id, resumePositionMs: 5 * MIN, fullyPlayed: false }, new Date())
+      }
+      expect((await preview({ kind: 'unfinished' })).ids).toEqual(['aside', 'chat'])
+      expect(await preview({ kind: 'unfinished', followedOnly: true })).toEqual({ name: 'Unfinished from your shows', ids: ['chat'] })
     })
 
     it('picks what was played recently', async () => {

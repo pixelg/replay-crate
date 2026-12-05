@@ -2063,6 +2063,11 @@ export interface components {
         EpisodePlaylistRule: {
             /** @enum {string} */
             kind: "unfinished";
+            /**
+             * @description Only episodes of shows the user follows.
+             * @default false
+             */
+            followedOnly: boolean;
             /** @default 50 */
             limit: number;
         } | {
@@ -4672,6 +4677,8 @@ export interface operations {
                          * @enum {string}
                          */
                         range?: "7d" | "30d" | "90d" | "1y" | "all";
+                        /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                        genre?: number;
                         /** @default 50 */
                         limit?: number;
                     } | {
@@ -4682,11 +4689,15 @@ export interface operations {
                          * @enum {string}
                          */
                         range?: "7d" | "30d" | "90d" | "1y" | "all";
+                        /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                        genre?: number;
                         /** @default 50 */
                         limit?: number;
                     } | {
                         /** @enum {string} */
                         kind: "on_repeat";
+                        /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                        genre?: number;
                         /** @default 50 */
                         limit?: number;
                     } | {
@@ -4696,6 +4707,8 @@ export interface operations {
                         minPlays?: number;
                         /** @default 90 */
                         idleDays?: number;
+                        /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                        genre?: number;
                         /** @default 50 */
                         limit?: number;
                     } | {
@@ -4703,6 +4716,8 @@ export interface operations {
                         kind: "top_rated";
                         /** @default 4 */
                         minRating?: number;
+                        /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                        genre?: number;
                         /** @default 50 */
                         limit?: number;
                     };

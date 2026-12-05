@@ -333,6 +333,44 @@ describe('playlist management', () => {
       expect((await preview({ kind: 'top_rated' })).tracks).toHaveLength(4)
     })
 
+    it("narrows any rule to a genre: a track counts when any of its artists has it", async () => {
+      // e: three plays this week, its second artist hip hop.
+      ctx.advance(60_000)
+      ctx.spotify.getRecentlyPlayed.mockResolvedValueOnce({
+        items: [1, 2, 3].map((i) => play(track('e', { name: 'Feature', artists: [['main', 'Main Act'], ['feat', 'The Feature']] }), at(i, 30))),
+        cursors: null,
+      })
+      await send('POST', '/api/v1/history/sync')
+      await ctx.giveGenres('feat', ['hip hop'])
+      const [hipHop] = await ctx.db.select({ id: schema.genres.id }).from(schema.genres).where(eq(schema.genres.name, 'hip hop'))
+      const genre = hipHop!.id
+
+      const onRepeat = await preview({ kind: 'on_repeat', genre })
+      expect(onRepeat.suggestedName).toBe('On repeat · hip hop')
+      expect(onRepeat.tracks.map((t: { id: string }) => t.id)).toEqual(['e'])
+      expect((await preview({ kind: 'on_repeat' })).tracks.map((t: { id: string }) => t.id)).toEqual(['a', 'e'])
+      expect((await preview({ kind: 'top', range: '30d', genre })).tracks.map((t: { id: string }) => t.id)).toEqual(['e'])
+      expect((await preview({ kind: 'recent', range: '7d', genre })).tracks.map((t: { id: string }) => t.id)).toEqual(['e'])
+      expect((await preview({ kind: 'forgotten', minPlays: 3, idleDays: 90, genre })).tracks).toEqual([])
+      await ctx.giveGenres('artist-1', ['hip hop'])
+      expect((await preview({ kind: 'forgotten', minPlays: 3, idleDays: 90, genre })).tracks.map((t: { id: string }) => t.id)).toEqual(['c'])
+
+      const rate = (id: string, rating: number) =>
+        ctx.app.request(`/api/v1/tracks/${id}/rating`, {
+          method: 'PUT',
+          headers: { Cookie: cookie, Origin: ORIGIN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rating }),
+        })
+      await rate('e', 5)
+      await rate('never-played', 5)
+      await rate('b', 4)
+      // Artist One is hip hop now too, so its unplayed rated track counts; b was rated too low.
+      expect((await preview({ kind: 'top_rated', minRating: 5, genre })).tracks.map((t: { id: string; playCount: number }) => [t.id, t.playCount])).toEqual([
+        ['e', 3],
+        ['never-played', 0],
+      ])
+    })
+
     it('rejects unknown rules', async () => {
       const res = await send('POST', '/api/v1/playlists/preview', { rule: { kind: 'vibes' } })
       expect(res.status).toBe(400)

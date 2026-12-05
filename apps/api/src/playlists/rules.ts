@@ -3,7 +3,7 @@ import { and, count, desc, eq, gte, inArray, lt, max, sql } from 'drizzle-orm'
 import { z } from '@hono/zod-openapi'
 import { loadTrackArtists } from '../history/queries.ts'
 
-const { albums, plays, trackRatings, tracks } = schema
+const { albums, artistGenres, genres, plays, trackArtists, trackRatings, tracks } = schema
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -18,29 +18,44 @@ const rangeLabels: Record<keyof typeof RANGES, string> = {
 
 const range = z.enum(['7d', '30d', '90d', '1y', 'all'])
 const limit = z.number().int().min(5).max(200).default(50)
+/** Only tracks with an artist of this genre (a `GenreRef` id), as History's genre filter counts them. */
+const genre = z.number().int().positive().optional().openapi({ description: 'Only tracks with an artist of this genre (a `GenreRef` id).' })
 
 /** Ways to pick tracks from the user's history for a new playlist. */
 export const playlistRule = z.discriminatedUnion('kind', [
   /** Most played in a time range. */
-  z.object({ kind: z.literal('top'), range: range.default('30d'), limit }),
+  z.object({ kind: z.literal('top'), range: range.default('30d'), genre, limit }),
   /** Everything played recently, newest first. */
-  z.object({ kind: z.literal('recent'), range: range.default('7d'), limit }),
+  z.object({ kind: z.literal('recent'), range: range.default('7d'), genre, limit }),
   /** Played 3+ times in the last two weeks. */
-  z.object({ kind: z.literal('on_repeat'), limit }),
+  z.object({ kind: z.literal('on_repeat'), genre, limit }),
   /** Played a lot once, but not lately. */
   z.object({
     kind: z.literal('forgotten'),
     minPlays: z.number().int().min(2).max(500).default(5),
     idleDays: z.number().int().min(7).max(3650).default(90),
+    genre,
     limit,
   }),
   /** Rated at least `minRating` stars, best first. */
-  z.object({ kind: z.literal('top_rated'), minRating: z.number().int().min(1).max(5).default(4), limit }),
+  z.object({ kind: z.literal('top_rated'), minRating: z.number().int().min(1).max(5).default(4), genre, limit }),
 ])
 export type PlaylistRule = z.infer<typeof playlistRule>
 
 export async function evaluateRule(db: Db, userId: string, rule: PlaylistRule, now: Date) {
-  const mine = eq(plays.userId, userId)
+  // A track of the genre: any of its artists has it.
+  const ofGenre = (trackId: typeof plays.trackId | typeof trackRatings.trackId) =>
+    rule.genre === undefined
+      ? undefined
+      : inArray(
+          trackId,
+          db
+            .select({ trackId: trackArtists.trackId })
+            .from(trackArtists)
+            .innerJoin(artistGenres, eq(artistGenres.artistId, trackArtists.artistId))
+            .where(eq(artistGenres.genreId, rule.genre)),
+        )
+  const mine = and(eq(plays.userId, userId), ofGenre(plays.trackId))
   const since = (days: number | null) => (days === null ? undefined : gte(plays.playedAt, new Date(now.getTime() - days * DAY_MS)))
   const playCount = count()
   const lastPlayedAt = max(plays.playedAt)
@@ -87,8 +102,8 @@ export async function evaluateRule(db: Db, userId: string, rule: PlaylistRule, n
         return db
           .select({ trackId: trackRatings.trackId, playCount: ratedPlays, lastPlayedAt: ratedLast })
           .from(trackRatings)
-          .leftJoin(plays, and(eq(plays.trackId, trackRatings.trackId), mine))
-          .where(and(eq(trackRatings.userId, userId), gte(trackRatings.rating, rule.minRating)))
+          .leftJoin(plays, and(eq(plays.trackId, trackRatings.trackId), eq(plays.userId, userId)))
+          .where(and(eq(trackRatings.userId, userId), gte(trackRatings.rating, rule.minRating), ofGenre(trackRatings.trackId)))
           .groupBy(trackRatings.trackId, trackRatings.rating)
           .orderBy(desc(trackRatings.rating), desc(ratedPlays), desc(ratedLast))
           .limit(rule.limit)
@@ -107,8 +122,10 @@ export async function evaluateRule(db: Db, userId: string, rule: PlaylistRule, n
   const byId = new Map(details.map((row) => [row.id, row]))
   const artists = await loadTrackArtists(db, ids)
 
+  const [named] =
+    rule.genre === undefined ? [] : await db.select({ name: genres.name }).from(genres).where(eq(genres.id, rule.genre))
   return {
-    suggestedName: suggestName(rule),
+    suggestedName: named ? `${suggestName(rule)} · ${named.name}` : suggestName(rule),
     tracks: picked.flatMap((row) => {
       const track = byId.get(row.trackId)
       if (!track) return []

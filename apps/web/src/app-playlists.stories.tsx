@@ -1,7 +1,7 @@
 import preview from '#storybook/preview'
 import { HttpResponse } from 'msw'
 import { expect, fn, screen, waitFor, within } from 'storybook/test'
-import { manyPlays, pausedPlayback, playlistDetail, plays, playlistsList, queue, rulePreview } from './test/fixtures.ts'
+import { genre, manyPlays, pausedPlayback, playlistDetail, plays, playlistsList, queue, rulePreview } from './test/fixtures.ts'
 import { defaultHandlers, http } from './test/handlers.ts'
 import { App } from './test/app-story.tsx'
 import type { createAppRouter } from './router.ts'
@@ -673,6 +673,55 @@ export const NewPlaylistTopRated = meta.story({
     await expect(await canvas.findByText('Tracks you rated, best first, then the ones you play most.')).toBeVisible()
     await userEvent.click(canvas.getByRole('button', { name: '5★ only' }))
     await waitFor(() => expect(ruleRequests).toHaveBeenLastCalledWith({ kind: 'top_rated', minRating: 5, limit: 50 }))
+  },
+})
+
+/** Any music rule can keep to one genre; the suggested name says which. */
+export const NewPlaylistOfAGenre = meta.story({
+  args: { path: '/playlists/new' },
+  beforeEach({ msw }) {
+    ruleRequests.mockClear()
+    msw.use(
+      http.post('/api/v1/playlists/preview', async ({ request }) => {
+        const { rule } = await request.json()
+        ruleRequests(rule)
+        return HttpResponse.json({ ...rulePreview, suggestedName: rule.genre ? 'On repeat · hip hop' : 'On repeat' })
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'On repeat' }))
+    await expect(await canvas.findByRole('combobox', { name: 'Genre' })).toHaveTextContent('All genres')
+    await userEvent.click(canvas.getByRole('combobox', { name: 'Genre' }))
+    await userEvent.click(await screen.findByRole('option', { name: /^hip hop/ }))
+    await waitFor(() => expect(ruleRequests).toHaveBeenLastCalledWith({ kind: 'on_repeat', limit: 50, genre: genre.hipHop.id }))
+    await waitFor(() => expect(canvas.getByRole('textbox', { name: 'Name' })).toHaveValue('On repeat · hip hop'))
+
+    // It stays through a change of rule, and goes with All genres.
+    await userEvent.click(canvas.getByRole('button', { name: 'Forgotten favourites' }))
+    await waitFor(() =>
+      expect(ruleRequests).toHaveBeenLastCalledWith({ kind: 'forgotten', minPlays: 5, idleDays: 90, limit: 50, genre: genre.hipHop.id }),
+    )
+    await userEvent.click(canvas.getByRole('combobox', { name: 'Genre' }))
+    await userEvent.click(await screen.findByRole('option', { name: 'All genres' }))
+    await waitFor(() => expect(ruleRequests).toHaveBeenLastCalledWith({ kind: 'forgotten', minPlays: 5, idleDays: 90, limit: 50 }))
+    // The list closes before the accessibility check runs.
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+  },
+})
+
+export const NewPlaylistBeforeGenres = meta.story({
+  args: { path: '/playlists/new' },
+  beforeEach({ msw }) {
+    msw.use(
+      http.get('/api/v1/genres', ({ response }) => response(200).json({ genres: [] })),
+      http.post('/api/v1/playlists/preview', () => HttpResponse.json(rulePreview)),
+    )
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Genres fill in as Replay Crate looks up your artists.')).toBeVisible()
+    await expect(canvas.getByRole('combobox', { name: 'Genre' })).toHaveTextContent('All genres')
+    await expect(canvas.getByRole('combobox', { name: 'Genre' })).toHaveAttribute('data-disabled')
   },
 })
 

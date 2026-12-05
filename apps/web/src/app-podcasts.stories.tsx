@@ -1,10 +1,10 @@
 import preview from '#storybook/preview'
 import { HttpResponse } from 'msw'
-import { expect, screen, waitFor, within } from 'storybook/test'
+import { expect, fn, screen, waitFor, within } from 'storybook/test'
 import { setMode } from './lib/mode.ts'
 import { syncModeAcrossTabs } from './lib/mode-routes.ts'
 import type { createAppRouter } from './router.ts'
-import { episodePlayback, estimatedListen, listensPage } from './test/fixtures.ts'
+import { episodePlayback, episodes, estimatedListen, listensPage } from './test/fixtures.ts'
 import { defaultHandlers, http } from './test/handlers.ts'
 import { App } from './test/app-story.tsx'
 import { preloadRoutes } from './test/app-story-helpers.ts'
@@ -438,6 +438,38 @@ export const NewPodcastPlaylist = meta.story({
     await expect(main.getByRole('button', { name: 'Create with 2 episodes' })).toBeEnabled()
     await userEvent.click(main.getByRole('button', { name: 'New from your shows' }))
     await expect(main.getByRole('group', { name: 'Released within' })).toBeVisible()
+  },
+})
+
+const episodeRules = fn()
+
+export const NewPodcastPlaylistFromFollowedShows = meta.story({
+  args: { path: '/playlists/new' },
+  beforeEach({ msw }) {
+    inPodcastMode()
+    episodeRules.mockClear()
+    msw.use(
+      http.post('/api/v1/playlists/episode-preview', async ({ request, response }) => {
+        const { rule } = await request.json()
+        episodeRules(rule)
+        return response(200).json({
+          suggestedName: rule.kind === 'unfinished' && rule.followedOnly ? 'Unfinished from your shows' : 'Unfinished episodes',
+          episodes: [episodes.digging],
+        })
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    const main = within(await canvas.findByRole('main'))
+    const followed = await main.findByRole('checkbox', { name: 'Only shows you follow' })
+    await expect(followed).not.toBeChecked()
+    await waitFor(() => expect(episodeRules).toHaveBeenLastCalledWith({ kind: 'unfinished', limit: 25, followedOnly: false }))
+    await userEvent.click(followed)
+    await waitFor(() => expect(episodeRules).toHaveBeenLastCalledWith({ kind: 'unfinished', limit: 25, followedOnly: true }))
+    await waitFor(() => expect(main.getByRole('textbox', { name: 'Name' })).toHaveValue('Unfinished from your shows'))
+    // Only Unfinished has it.
+    await userEvent.click(main.getByRole('button', { name: 'Recently played' }))
+    await expect(main.queryByRole('checkbox', { name: 'Only shows you follow' })).toBeNull()
   },
 })
 
