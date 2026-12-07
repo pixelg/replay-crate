@@ -401,7 +401,7 @@ export const TrackAddsToPlaylist = meta.story({
     msw.use(
       http.post('/api/v1/playlists/{id}/items', async ({ request, params }) => {
         requests(params.id, await request.json())
-        return HttpResponse.json({ ok: true })
+        return HttpResponse.json({ ok: true, unavailable: { trackIds: [], episodeIds: [] } })
       }),
     )
   },
@@ -424,7 +424,7 @@ export const HistoryAddsToARecentPlaylist = meta.story({
     msw.use(
       http.post('/api/v1/playlists/{id}/items', async ({ request, params }) => {
         requests('add', params.id, await request.json())
-        return HttpResponse.json({ ok: true })
+        return HttpResponse.json({ ok: true, unavailable: { trackIds: [], episodeIds: [] } })
       }),
       http.delete('/api/v1/playlists/{id}/items', async ({ request, params }) => {
         requests('remove', params.id, await request.json())
@@ -463,7 +463,7 @@ export const HistoryStartsAPlaylistAndStays = meta.story({
     msw.use(
       http.post('/api/v1/playlists', async ({ request }) => {
         requests(await request.json())
-        return HttpResponse.json({ id: 'p9' }, { status: 201 })
+        return HttpResponse.json({ id: 'p9', unavailable: { trackIds: [], episodeIds: [] } }, { status: 201 })
       }),
     )
   },
@@ -512,7 +512,7 @@ export const NewPlaylistFromHistory = meta.story({
       http.post('/api/v1/playlists/preview', () => HttpResponse.json(rulePreview)),
       http.post('/api/v1/playlists', async ({ request }) => {
         requests(await request.json())
-        return HttpResponse.json({ id: 'p1' }, { status: 201 })
+        return HttpResponse.json({ id: 'p1', unavailable: { trackIds: [], episodeIds: [] } }, { status: 201 })
       }),
     )
   },
@@ -567,7 +567,7 @@ export const HistorySelectCreatesPlaylist = meta.story({
     msw.use(
       http.post('/api/v1/playlists', async ({ request }) => {
         requests(await request.json())
-        return HttpResponse.json({ id: 'p1' }, { status: 201 })
+        return HttpResponse.json({ id: 'p1', unavailable: { trackIds: [], episodeIds: [] } }, { status: 201 })
       }),
     )
   },
@@ -628,7 +628,7 @@ export const HistorySelectAddsToPlaylist = meta.story({
     msw.use(
       http.post('/api/v1/playlists/{id}/items', async ({ request, params }) => {
         requests(params.id, await request.json())
-        return HttpResponse.json({ ok: true })
+        return HttpResponse.json({ ok: true, unavailable: { trackIds: [], episodeIds: [] } })
       }),
     )
   },

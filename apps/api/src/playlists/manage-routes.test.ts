@@ -57,6 +57,23 @@ describe('playlist management', () => {
       expect(playlist).toMatchObject({ itemCount: 6, itemsSnapshotId: 'road-v2', snapshotId: 'road-v1' })
     })
 
+    it('adds the rest in place when a track is no longer on Spotify', async () => {
+      ctx.library.withdraw('spotify:track:gone')
+      const res = await send('POST', '/api/v1/playlists/road/items', { trackIds: ['x', 'gone', 'y'], position: 1 })
+      expect(res.status).toBe(200)
+      expect(await json(res)).toEqual({ ok: true, unavailable: { trackIds: ['gone'], episodeIds: [] } })
+      expect(ctx.library.trackIds('road')).toEqual(['a', 'x', 'y', 'b', 'c', 'd'])
+      expect(await storedOrder('road')).toEqual(['a', 'x', 'y', 'b', 'c', 'd'])
+    })
+
+    it('still fails when Spotify refuses a track it has', async () => {
+      ctx.spotify.addPlaylistItems.mockRejectedValue(new SpotifyApiError(502, 'Bad gateway'))
+      const res = await send('POST', '/api/v1/playlists/road/items', { trackIds: ['x', 'y'] })
+      expect(res.status).toBe(500)
+      expect(ctx.spotify.addPlaylistItems).toHaveBeenCalledTimes(2)
+      expect(ctx.library.trackIds('road')).toEqual(['a', 'b', 'c', 'd'])
+    })
+
     it('removes every copy of a track', async () => {
       await send('POST', '/api/v1/playlists/road/items', { trackIds: ['a'] })
       const res = await send('DELETE', '/api/v1/playlists/road/items', { trackIds: ['a'] })

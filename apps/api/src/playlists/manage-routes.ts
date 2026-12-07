@@ -26,6 +26,18 @@ const trackIds = z.array(z.string().min(1).max(64).openapi({ description: 'Spoti
 const episodeIds = z.array(z.string().min(1).max(64).openapi({ description: 'Spotify episode id.' })).max(500)
 const PlaylistParams = z.object({ id: z.string().min(1).openapi({ description: 'Spotify playlist id.' }) })
 const Ok = z.object({ ok: z.literal(true) })
+const Unavailable = z
+  .object({ trackIds: z.array(z.string()), episodeIds: z.array(z.string()) })
+  .openapi('UnavailableItems', {
+    description: 'Items left out because they are no longer on Spotify (a track or an episode taken down).',
+  })
+const Added = z.object({ ok: z.literal(true), unavailable: Unavailable })
+
+/** Splits the URIs `addItems` left out into track and episode ids. */
+const unavailableIds = (uris: string[]) => ({
+  trackIds: uris.filter((uri) => uri.startsWith('spotify:track:')).map((uri) => uri.slice('spotify:track:'.length)),
+  episodeIds: uris.filter((uri) => uri.startsWith('spotify:episode:')).map((uri) => uri.slice('spotify:episode:'.length)),
+})
 
 /** Errors of every route that writes to a playlist on Spotify. */
 const writeErrors = errorResponses(
@@ -102,7 +114,7 @@ const create = createRoute({
       }),
     ),
   },
-  responses: { 201: jsonResponse(z.object({ id: z.string() }), 'The new playlist.'), ...writeErrors },
+  responses: { 201: jsonResponse(z.object({ id: z.string(), unavailable: Unavailable }), 'The new playlist.'), ...writeErrors },
 })
 
 const addItems = createRoute({
@@ -117,7 +129,7 @@ const addItems = createRoute({
     params: PlaylistParams,
     body: jsonBody(z.object({ trackIds: trackIds.min(1), position: z.number().int().min(0).optional() })),
   },
-  responses: { 200: jsonResponse(Ok, 'Added.'), ...writeErrors },
+  responses: { 200: jsonResponse(Added, 'Added, but for any no longer on Spotify.'), ...writeErrors },
 })
 
 const removeItems = createRoute({
@@ -144,7 +156,7 @@ const addEpisodes = createRoute({
     params: PlaylistParams,
     body: jsonBody(z.object({ episodeIds: episodeIds.min(1), position: z.number().int().min(0).optional() })),
   },
-  responses: { 200: jsonResponse(Ok, 'Added.'), ...writeErrors },
+  responses: { 200: jsonResponse(Added, 'Added, but for any no longer on Spotify.'), ...writeErrors },
 })
 
 const removeEpisodes = createRoute({
@@ -245,13 +257,15 @@ export function playlistManageRoutes(deps: AppDeps) {
 
     .openapi({ ...create, middleware: auth }, async (c) => {
       const result = await change(c, () => createPlaylistFor(deps, c.var.user.id, c.req.valid('json')))
-      return result.response ?? c.json({ id: result.value!.id }, 201)
+      if (result.response) return result.response
+      return c.json({ id: result.value!.id, unavailable: unavailableIds(result.value!.unavailable) }, 201)
     })
 
     .openapi({ ...addItems, middleware: auth }, async (c) => {
       const { trackIds: ids, position } = c.req.valid('json')
       const result = await change(c, () => addTracks(deps, c.var.user.id, c.req.valid('param').id, ids, position))
-      return result.response ?? c.json({ ok: true as const }, 200)
+      if (result.response) return result.response
+      return c.json({ ok: true as const, unavailable: unavailableIds(result.value!.unavailable) }, 200)
     })
 
     .openapi({ ...removeItems, middleware: auth }, async (c) => {
@@ -263,7 +277,8 @@ export function playlistManageRoutes(deps: AppDeps) {
     .openapi({ ...addEpisodes, middleware: auth }, async (c) => {
       const { episodeIds: ids, position } = c.req.valid('json')
       const result = await change(c, () => addPlaylistUris(deps, c.var.user.id, c.req.valid('param').id, ids.map(episodeUri), position))
-      return result.response ?? c.json({ ok: true as const }, 200)
+      if (result.response) return result.response
+      return c.json({ ok: true as const, unavailable: unavailableIds(result.value!.unavailable) }, 200)
     })
 
     .openapi({ ...removeEpisodes, middleware: auth }, async (c) => {

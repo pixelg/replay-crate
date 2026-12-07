@@ -378,7 +378,7 @@ export async function previewRule(api: ApiClient, rule: PlaylistRule): Promise<R
 export async function createPlaylist(
   api: ApiClient,
   input: { name: string; description?: string; trackIds: string[]; episodeIds?: string[] },
-): Promise<{ id: string }> {
+) {
   const endpoint = 'POST /api/v1/playlists'
   return expectOk(await send(endpoint, () => api.playlists.$post({ json: input })), endpoint)
 }
@@ -388,7 +388,7 @@ export async function addToPlaylist(api: ApiClient, playlistId: string, trackIds
   const res = await send(endpoint, () =>
     api.playlists[':id'].items.$post({ param: { id: playlistId }, json: { trackIds, position } }),
   )
-  await expectOk(res, endpoint)
+  return expectOk(res, endpoint)
 }
 
 export async function removeFromPlaylist(api: ApiClient, playlistId: string, trackIds: string[]) {
@@ -406,7 +406,7 @@ export async function previewEpisodeRule(api: ApiClient, rule: EpisodePlaylistRu
 export async function addEpisodesToPlaylist(api: ApiClient, playlistId: string, episodeIds: string[], position?: number) {
   const endpoint = `POST /api/v1/playlists/${playlistId}/episodes`
   const res = await send(endpoint, () => api.playlists[':id'].episodes.$post({ param: { id: playlistId }, json: { episodeIds, position } }))
-  await expectOk(res, endpoint)
+  return expectOk(res, endpoint)
 }
 
 export async function removeEpisodesFromPlaylist(api: ApiClient, playlistId: string, episodeIds: string[]) {

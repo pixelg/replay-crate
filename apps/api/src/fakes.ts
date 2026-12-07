@@ -175,6 +175,8 @@ export function createFakeLibrary() {
     const id = uri.replace('spotify:episode:', '')
     return episodes.get(id) ?? episode(id)
   }
+  /** URIs of tracks and episodes taken off Spotify: looking one up answers 404. */
+  const withdrawn = new Set<string>()
 
   return {
     store,
@@ -193,6 +195,14 @@ export function createFakeLibrary() {
     },
     resumePoints,
     savedShows,
+    withdrawn,
+    /**
+     * Takes tracks or episodes (by URI) off Spotify: a lookup answers 404, and adding any of them
+     * to a playlist fails the whole call with a 502, as Spotify does.
+     */
+    withdraw(...uris: string[]) {
+      for (const uri of uris) withdrawn.add(uri)
+    },
     /** The user saves a show on Spotify; its episodes become known too. */
     followShow(show: SpotifyEpisode['show'], ...showEpisodes: SpotifyEpisode[]) {
       savedShows.unshift({ added_at: '2026-09-01T00:00:00Z', show })
@@ -245,6 +255,9 @@ export function createFakeLibrary() {
       },
       addPlaylistItems: async (_token: string, id: string, uris: string[], position?: number) => {
         const entries = get(id).entries
+        if (uris.some((uri) => withdrawn.has(uri))) {
+          throw new SpotifyApiError(502, `POST /playlists/${id}/items failed with 502: An unexpected error occurred. Please try again later.`)
+        }
         entries.splice(position ?? entries.length, 0, ...uris.map((uri) => (uri.startsWith('spotify:episode:') ? episodeFromUri(uri) : trackFromUri(uri))))
         return snapshot(id)
       },
@@ -366,7 +379,10 @@ export function createFakeSpotify(
       return paged([...seen.values()])(0)
     },
     // Tracks the fake has seen come back as themselves; anything else is a made-up track.
-    getTrack: async (_token, id) => library.catalog.get(id) ?? track(id),
+    getTrack: async (_token, id) => {
+      if (library.withdrawn.has(`spotify:track:${id}`)) throw new SpotifyApiError(404, 'Resource not found')
+      return library.catalog.get(id) ?? track(id)
+    },
     // Only episodes the fake was told about; the resume point is left out until one is set, as
     // without the user-read-playback-position scope.
     getMyShows: async (_token, offset) => paged(library.savedShows)(offset),
@@ -384,7 +400,7 @@ export function createFakeSpotify(
     },
     getEpisode: async (_token, id) => {
       const known = library.episodes.get(id)
-      if (!known) throw new SpotifyApiError(404, `episode ${id} not in the fake`)
+      if (!known || library.withdrawn.has(`spotify:episode:${id}`)) throw new SpotifyApiError(404, `episode ${id} not in the fake`)
       const point = library.resumePoints.get(id)
       return { ...known, ...(point && { resume_point: point }) }
     },
