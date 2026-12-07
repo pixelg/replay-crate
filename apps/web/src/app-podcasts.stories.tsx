@@ -442,6 +442,27 @@ export const NewPodcastPlaylist = meta.story({
   },
 })
 
+/** Spotify took an episode down: the playlist is made without it, and a toast says so. */
+export const NewPodcastPlaylistLeavesOutAGoneEpisode = meta.story({
+  args: { path: '/playlists/new' },
+  beforeEach({ msw }) {
+    inPodcastMode()
+    msw.use(
+      http.post('/api/v1/playlists', async ({ request, response }) => {
+        const { episodeIds = [] } = await request.json()
+        return response(201).json({ id: 'p5', unavailable: { trackIds: [], episodeIds: episodeIds.slice(0, 1) } })
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    const main = within(await canvas.findByRole('main'))
+    await userEvent.click(await main.findByRole('button', { name: 'Create with 2 episodes' }))
+    const warning = await screen.findByText('1 episode is no longer on Spotify, so it was left out.')
+    await waitFor(() => expect(warning).toBeVisible())
+    await waitFor(() => expect(pathname()).toBe('/playlists/p5'))
+  },
+})
+
 const episodeRules = fn()
 
 export const NewPodcastPlaylistFromFollowedShows = meta.story({

@@ -145,7 +145,7 @@ export const AddsToPlaylist = meta.story({
     msw.use(
       http.post('/api/v1/playlists/{id}/items', async ({ request, params, response }) => {
         requests('add', params.id, await request.json())
-        return response(200).json({ ok: true })
+        return response(200).json({ ok: true, unavailable: { trackIds: [], episodeIds: [] } })
       }),
     )
   },

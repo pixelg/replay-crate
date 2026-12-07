@@ -79,8 +79,12 @@ function AddToRecentPlaylist({ target: item, className }: { target: Target; clas
   const add = useMutation({
     mutationFn: (playlist: Playlist) =>
       episode ? addEpisodesToPlaylist(api, playlist.id, [item.id]) : addToPlaylist(api, playlist.id, [item.id]),
-    onSuccess: (_, playlist) => {
+    onSuccess: ({ unavailable }, playlist) => {
       setOpen(false)
+      if (unavailable.trackIds.length || unavailable.episodeIds.length) {
+        toast.error(`“${item.name}” is no longer on Spotify`, { description: `It can’t be added to ${playlist.name}.` })
+        return
+      }
       toast.success(`Added “${item.name}” to ${playlist.name}`, {
         // Taking it off removes every copy, and it wasn't on there before: safe to undo.
         action: { label: 'Undo', onClick: () => void undo(playlist) },

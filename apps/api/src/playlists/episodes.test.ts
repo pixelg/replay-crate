@@ -79,6 +79,23 @@ describe('episode playlists', () => {
     expect(await positions(id)).toEqual({ tracks: [], episodes: [[0, 'chat'], [1, 'talk']] })
   })
 
+  // Spotify answers a batch holding an episode it took down with a 502, not a 4xx.
+  it('leaves out episodes no longer on Spotify and says which', async () => {
+    const gone = episode('gone', { name: 'Gone', show: ['pod', 'The Pod'] })
+    ctx.library.addEpisodes(gone)
+    ctx.library.withdraw('spotify:episode:gone')
+    const res = await send('POST', '/playlists', { name: 'Best of', episodeIds: ['chat', 'gone', 'talk'] })
+    expect(res.status).toBe(201)
+    const { id, unavailable } = await json(res)
+    expect(unavailable).toEqual({ trackIds: [], episodeIds: ['gone'] })
+    expect(await positions(id)).toEqual({ tracks: [], episodes: [[0, 'chat'], [1, 'talk']] })
+
+    const added = await send('POST', '/playlists/songs/episodes', { episodeIds: ['gone'] })
+    expect(added.status).toBe(200)
+    expect(await json(added)).toEqual({ ok: true, unavailable: { trackIds: [], episodeIds: ['gone'] } })
+    expect(await positions('songs')).toEqual({ tracks: [[0, 'song']], episodes: [] })
+  })
+
   describe('rules', () => {
     const preview = async (rule: unknown) => {
       const res = await send('POST', '/playlists/episode-preview', { rule })

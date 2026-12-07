@@ -2118,6 +2118,11 @@ export interface components {
             /** @default 50 */
             limit: number;
         };
+        /** @description Items left out because they are no longer on Spotify (a track or an episode taken down). */
+        UnavailableItems: {
+            trackIds: string[];
+            episodeIds: string[];
+        };
         /** @description Spotify refused a move made here; retry it or go back to Spotify's order before changing the playlist. */
         UnsavedMovesError: {
             /** @enum {string} */
@@ -4951,6 +4956,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         id: string;
+                        unavailable: components["schemas"]["UnavailableItems"];
                     };
                 };
             };
@@ -5038,7 +5044,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Added. */
+            /** @description Added, but for any no longer on Spotify. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5047,6 +5053,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         ok: true;
+                        unavailable: components["schemas"]["UnavailableItems"];
                     };
                 };
             };
@@ -5229,7 +5236,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Added. */
+            /** @description Added, but for any no longer on Spotify. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -5238,6 +5245,7 @@ export interface operations {
                     "application/json": {
                         /** @enum {boolean} */
                         ok: true;
+                        unavailable: components["schemas"]["UnavailableItems"];
                     };
                 };
             };

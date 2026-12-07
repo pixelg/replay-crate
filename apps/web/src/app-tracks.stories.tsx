@@ -205,7 +205,7 @@ export const TracksSelectCreatesPlaylist = meta.story({
     msw.use(
       http.post('/api/v1/playlists', async ({ request }) => {
         requests(await request.json())
-        return HttpResponse.json({ id: 'p1' }, { status: 201 })
+        return HttpResponse.json({ id: 'p1', unavailable: { trackIds: [], episodeIds: [] } }, { status: 201 })
       }),
     )
   },
@@ -287,7 +287,7 @@ export const TrackPageNewPlaylist = meta.story({
     msw.use(
       http.post('/api/v1/playlists', async ({ request }) => {
         requests(await request.json())
-        return HttpResponse.json({ id: 'p1' }, { status: 201 })
+        return HttpResponse.json({ id: 'p1', unavailable: { trackIds: [], episodeIds: [] } }, { status: 201 })
       }),
     )
   },

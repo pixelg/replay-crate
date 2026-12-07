@@ -1,6 +1,8 @@
 import { addEpisodesToPlaylist, addToPlaylist, moveInPlaylist, removeEpisodesFromPlaylist, removeFromPlaylist } from '@replay-crate/api-client'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { api } from './api.ts'
+import { describeUnavailable, type UnavailableItems } from './unavailable-items.ts'
 import { refreshUpNextAfterEdit } from './use-player.ts'
 
 type Edit =
@@ -12,24 +14,32 @@ type Edit =
 
 /**
  * Changes a playlist on Spotify, then refreshes everything that shows playlist contents, and Up
- * next when it's the playlist playing.
+ * next when it's the playlist playing. An add that left out items Spotify no longer has says so in a toast.
  */
 export function usePlaylistEdit() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (edit: Edit) => {
+    /** Resolves to what an add left out, or null. */
+    mutationFn: async (edit: Edit): Promise<UnavailableItems | null> => {
       switch (edit.kind) {
         case 'add':
-          return addToPlaylist(api, edit.playlistId, edit.trackIds)
+          return (await addToPlaylist(api, edit.playlistId, edit.trackIds)).unavailable
         case 'remove':
-          return removeFromPlaylist(api, edit.playlistId, edit.trackIds)
+          await removeFromPlaylist(api, edit.playlistId, edit.trackIds)
+          return null
         case 'move':
-          return moveInPlaylist(api, edit.playlistId, edit.from, edit.to)
+          await moveInPlaylist(api, edit.playlistId, edit.from, edit.to)
+          return null
         case 'add-episodes':
-          return addEpisodesToPlaylist(api, edit.playlistId, edit.episodeIds)
+          return (await addEpisodesToPlaylist(api, edit.playlistId, edit.episodeIds)).unavailable
         case 'remove-episodes':
-          return removeEpisodesFromPlaylist(api, edit.playlistId, edit.episodeIds)
+          await removeEpisodesFromPlaylist(api, edit.playlistId, edit.episodeIds)
+          return null
       }
+    },
+    onSuccess: (unavailable) => {
+      const leftOut = unavailable && describeUnavailable(unavailable)
+      if (leftOut) toast.warning(leftOut)
     },
     onSettled: (_data, _error, edit) => {
       refreshUpNextAfterEdit(queryClient, edit.playlistId)

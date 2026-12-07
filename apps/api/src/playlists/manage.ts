@@ -1,5 +1,5 @@
 import { schema } from '@replay-crate/db'
-import { pickImage } from '@replay-crate/spotify'
+import { pickImage, SpotifyApiError } from '@replay-crate/spotify'
 import { and, eq } from 'drizzle-orm'
 import type { AppDeps } from '../deps.ts'
 import { getAccessToken } from '../spotify/access-token.ts'
@@ -38,7 +38,7 @@ export async function createPlaylistFor(
   deps: AppDeps,
   userId: string,
   input: { name: string; description?: string; trackIds: string[]; episodeIds?: string[] },
-): Promise<{ id: string }> {
+): Promise<{ id: string; unavailable: string[] }> {
   const { db, spotify } = deps
   const accessToken = await getAccessToken(deps, userId)
 
@@ -68,13 +68,10 @@ export async function createPlaylistFor(
   // Spotify puts new playlists at the top of the library; the next sync sets the real order.
   await db.insert(userPlaylists).values({ userId, playlistId: created.id, position: -1 }).onConflictDoNothing()
 
-  let snapshotId = created.snapshot_id
   const all = [...input.trackIds.map(trackUri), ...(input.episodeIds ?? []).map(episodeUri)]
-  for (let i = 0; i < all.length; i += BATCH) {
-    snapshotId = (await spotify.addPlaylistItems(accessToken, created.id, all.slice(i, i + BATCH))).snapshot_id
-  }
-  await syncPlaylistItems(deps, accessToken, created.id, snapshotId)
-  return { id: created.id }
+  const added = await addInBatches(deps, accessToken, created.id, all)
+  await syncPlaylistItems(deps, accessToken, created.id, added.snapshotId ?? created.snapshot_id)
+  return { id: created.id, unavailable: added.unavailable }
 }
 
 /** Adds tracks or episodes (by Spotify URI), appended or at `position`. */
@@ -84,19 +81,73 @@ export async function addItems(
   playlistId: string,
   itemUris: string[],
   position?: number,
-): Promise<void> {
+): Promise<{ unavailable: string[] }> {
   await requireInLibrary(deps, userId, playlistId)
   const accessToken = await getAccessToken(deps, userId)
   await sendPendingMoves(deps, userId, playlistId, accessToken)
 
-  let snapshotId = ''
-  for (let i = 0; i < itemUris.length; i += BATCH) {
-    const uris = itemUris.slice(i, i + BATCH)
-    // Keep a batch insert contiguous when inserting at a position.
-    const at = position === undefined ? undefined : position + i
-    snapshotId = (await deps.spotify.addPlaylistItems(accessToken, playlistId, uris, at)).snapshot_id
+  const added = await addInBatches(deps, accessToken, playlistId, itemUris, position)
+  await syncPlaylistItems(deps, accessToken, playlistId, added.snapshotId)
+  return { unavailable: added.unavailable }
+}
+
+/**
+ * Adds `uris` a batch at a time, in order (from `position`, else at the end). Spotify refuses a
+ * whole batch, with a 502 rather than a 4xx, when one item in it is gone from its catalog (an
+ * episode a show took down, say). So a refused batch is added one item at a time, and an item
+ * Spotify refuses alone is left out, and returned in `unavailable`, only when looking it up
+ * answers 404; anything else stops the add with Spotify's error.
+ */
+async function addInBatches(
+  deps: AppDeps,
+  accessToken: string,
+  playlistId: string,
+  uris: string[],
+  position?: number,
+): Promise<{ snapshotId: string | undefined; unavailable: string[] }> {
+  const { spotify } = deps
+  let snapshotId: string | undefined
+  let added = 0
+  const unavailable: string[] = []
+  // Keep the items contiguous when inserting at a position.
+  const add = async (batch: string[]) => {
+    const at = position === undefined ? undefined : position + added
+    snapshotId = (await spotify.addPlaylistItems(accessToken, playlistId, batch, at)).snapshot_id
+    added += batch.length
   }
-  await syncPlaylistItems(deps, accessToken, playlistId, snapshotId)
+  for (let i = 0; i < uris.length; i += BATCH) {
+    const batch = uris.slice(i, i + BATCH)
+    try {
+      await add(batch)
+    } catch (error) {
+      if (!isRefusal(error)) throw error
+      for (const uri of batch) {
+        try {
+          await add([uri])
+        } catch (itemError) {
+          if (!isRefusal(itemError) || !(await isGone(deps, accessToken, uri))) throw itemError
+          unavailable.push(uri)
+        }
+      }
+    }
+  }
+  return { snapshotId, unavailable }
+}
+
+/** A refusal that one bad item can cause: not a rate limit, a lost grant or a missing playlist. */
+const isRefusal = (error: unknown) =>
+  error instanceof SpotifyApiError && (error.status === 400 || error.status >= 500)
+
+async function isGone(deps: AppDeps, accessToken: string, uri: string): Promise<boolean> {
+  const [, type, id = ''] = uri.split(':')
+  try {
+    if (type === 'episode') await deps.spotify.getEpisode(accessToken, id)
+    else await deps.spotify.getTrack(accessToken, id)
+    return false
+  } catch (error) {
+    if (error instanceof SpotifyApiError && error.status === 404) return true
+    throw error
+  }
 }
 
 export const addTracks = (deps: AppDeps, userId: string, playlistId: string, trackIds: string[], position?: number) =>

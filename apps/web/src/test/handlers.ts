@@ -246,7 +246,7 @@ export const handlers = {
     }),
     http.get('/api/v1/playlists/{id}', ({ params, response }) => response(200).json(params.id === 'p5' ? podcastPlaylistDetail : playlistDetail)),
     http.post('/api/v1/playlists/sync', ({ response }) => response(200).json({ total: 3, synced: 0, remaining: 0 })),
-    http.post('/api/v1/playlists/{id}/episodes', ({ response }) => response(200).json({ ok: true })),
+    http.post('/api/v1/playlists/{id}/episodes', ({ response }) => response(200).json({ ok: true, unavailable: { trackIds: [], episodeIds: [] } })),
     http.delete('/api/v1/playlists/{id}/episodes', ({ response }) => response(200).json({ ok: true })),
     http.put('/api/v1/playlists/{id}/items/move', ({ response }) => response(200).json({ ok: true })),
     http.post('/api/v1/playlists/episode-preview', ({ response }) =>

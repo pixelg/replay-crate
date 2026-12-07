@@ -1943,6 +1943,28 @@
           }
         ]
       },
+      "UnavailableItems": {
+        "type": "object",
+        "properties": {
+          "trackIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "episodeIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "trackIds",
+          "episodeIds"
+        ],
+        "description": "Items left out because they are no longer on Spotify (a track or an episode taken down)."
+      },
       "UnsavedMovesError": {
         "type": "object",
         "properties": {
@@ -7867,10 +7889,14 @@
                   "properties": {
                     "id": {
                       "type": "string"
+                    },
+                    "unavailable": {
+                      "$ref": "#/components/schemas/UnavailableItems"
                     }
                   },
                   "required": [
-                    "id"
+                    "id",
+                    "unavailable"
                   ]
                 }
               }
@@ -8111,7 +8137,7 @@
         },
         "responses": {
           "200": {
-            "description": "Added.",
+            "description": "Added, but for any no longer on Spotify.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8122,10 +8148,14 @@
                       "enum": [
                         true
                       ]
+                    },
+                    "unavailable": {
+                      "$ref": "#/components/schemas/UnavailableItems"
                     }
                   },
                   "required": [
-                    "ok"
+                    "ok",
+                    "unavailable"
                   ]
                 }
               }
@@ -8427,7 +8457,7 @@
         },
         "responses": {
           "200": {
-            "description": "Added.",
+            "description": "Added, but for any no longer on Spotify.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8438,10 +8468,14 @@
                       "enum": [
                         true
                       ]
+                    },
+                    "unavailable": {
+                      "$ref": "#/components/schemas/UnavailableItems"
                     }
                   },
                   "required": [
-                    "ok"
+                    "ok",
+                    "unavailable"
                   ]
                 }
               }

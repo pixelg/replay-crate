@@ -313,11 +313,11 @@ export const PlayerEpisodeToPlaylist = meta.story({
       http.get('/api/v1/player', ({ response }) => response(200).json({ playback: episodePlayback })),
       http.post('/api/v1/playlists/{id}/episodes', async ({ request, params, response }) => {
         playlistRequests('add', params.id, await request.json())
-        return response(200).json({ ok: true })
+        return response(200).json({ ok: true, unavailable: { trackIds: [], episodeIds: [] } })
       }),
       http.post('/api/v1/playlists', async ({ request, response }) => {
         playlistRequests('create', await request.json())
-        return response(201).json({ id: 'p9' })
+        return response(201).json({ id: 'p9', unavailable: { trackIds: [], episodeIds: [] } })
       }),
     )
   },
