@@ -2,10 +2,13 @@ import { schema, type Db } from '@replay-crate/db'
 import { and, count, desc, eq, gte, inArray, lt, max, sql } from 'drizzle-orm'
 import { z } from '@hono/zod-openapi'
 import { loadTrackArtists } from '../history/queries.ts'
+import { clampName, combine, MAX_STEPS, opSigns, stepOp, type StepOp } from './combine.ts'
 
 const { albums, artistGenres, genres, plays, trackArtists, trackRatings, tracks } = schema
 
 const DAY_MS = 24 * 60 * 60 * 1000
+/** A limit no user's history reaches: every match. */
+const ALL = 1_000_000
 
 export const RANGES = { '7d': 7, '30d': 30, '90d': 90, '1y': 365, all: null } as const
 const rangeLabels: Record<keyof typeof RANGES, string> = {
@@ -42,7 +45,61 @@ export const playlistRule = z.discriminatedUnion('kind', [
 ])
 export type PlaylistRule = z.infer<typeof playlistRule>
 
-export async function evaluateRule(db: Db, userId: string, rule: PlaylistRule, now: Date) {
+/** Further rules combined with the first, in order (see `combine`). */
+export const playlistSteps = z.array(z.object({ op: stepOp, rule: playlistRule })).max(MAX_STEPS).default([])
+export type PlaylistStep = { op: StepOp; rule: PlaylistRule }
+
+/** The most tracks a new playlist may have (as many as creating one takes). */
+const MAX_TRACKS = 500
+
+/** The tracks a rule, combined with any further steps, picks, in playlist order, and a name to suggest. */
+export async function evaluateRule(db: Db, userId: string, rule: PlaylistRule, now: Date, steps: PlaylistStep[] = []) {
+  const picked = await combine(
+    rule,
+    steps,
+    async (each, limit) => (await pickTracks(db, userId, each, now, limit)).map((row) => ({ ...row, id: row.trackId })),
+    (each) => each.limit,
+    MAX_TRACKS,
+  )
+
+  const ids = picked.map((row) => row.trackId)
+  const details = ids.length
+    ? await db
+        .select({ id: tracks.id, name: tracks.name, durationMs: tracks.durationMs, albumName: albums.name, thumbUrl: albums.thumbUrl })
+        .from(tracks)
+        .innerJoin(albums, eq(albums.id, tracks.albumId))
+        .where(inArray(tracks.id, ids))
+    : []
+  const byId = new Map(details.map((row) => [row.id, row]))
+  const artists = await loadTrackArtists(db, ids)
+
+  const [named] =
+    rule.genre === undefined ? [] : await db.select({ name: genres.name }).from(genres).where(eq(genres.id, rule.genre))
+  const name = [suggestName(rule), ...steps.map((step) => `${opSigns[step.op]} ${suggestName(step.rule, step.op === 'add')}`)].join(' ')
+  return {
+    suggestedName: clampName(named ? `${name} · ${named.name}` : name),
+    tracks: picked.flatMap((row) => {
+      const track = byId.get(row.trackId)
+      if (!track) return []
+      return [
+        {
+          id: track.id,
+          name: track.name,
+          durationMs: track.durationMs,
+          album: { name: track.albumName, thumbUrl: track.thumbUrl },
+          artists: artists.get(track.id) ?? [],
+          playCount: row.playCount,
+          lastPlayedAt: toIso(row.lastPlayedAt),
+          step: row.step,
+        },
+      ]
+    }),
+  }
+}
+
+/** A rule's tracks in its own order: its `limit` of them, another number, or every match (`null`). */
+async function pickTracks(db: Db, userId: string, rule: PlaylistRule, now: Date, limit: number | null = rule.limit) {
+  const cap = limit ?? ALL
   // A track of the genre: any of its artists has it.
   const ofGenre = (trackId: typeof plays.trackId | typeof trackRatings.trackId) =>
     rule.genre === undefined
@@ -69,20 +126,20 @@ export async function evaluateRule(db: Db, userId: string, rule: PlaylistRule, n
           .where(and(mine, since(RANGES[rule.range])))
           .groupBy(plays.trackId)
           .orderBy(desc(playCount), desc(lastPlayedAt))
-          .limit(rule.limit)
+          .limit(cap)
       case 'recent':
         return base
           .where(and(mine, since(RANGES[rule.range])))
           .groupBy(plays.trackId)
           .orderBy(desc(lastPlayedAt))
-          .limit(rule.limit)
+          .limit(cap)
       case 'on_repeat':
         return base
           .where(and(mine, since(14)))
           .groupBy(plays.trackId)
           .having(gte(playCount, 3))
           .orderBy(desc(playCount), desc(lastPlayedAt))
-          .limit(rule.limit)
+          .limit(cap)
       case 'forgotten':
         return base
           .where(mine)
@@ -94,7 +151,7 @@ export async function evaluateRule(db: Db, userId: string, rule: PlaylistRule, n
             ),
           )
           .orderBy(desc(playCount))
-          .limit(rule.limit)
+          .limit(cap)
       case 'top_rated': {
         // From the ratings, so a track rated while it played for the first time counts too.
         const ratedPlays = count(plays.trackId)
@@ -106,48 +163,19 @@ export async function evaluateRule(db: Db, userId: string, rule: PlaylistRule, n
           .where(and(eq(trackRatings.userId, userId), gte(trackRatings.rating, rule.minRating), ofGenre(trackRatings.trackId)))
           .groupBy(trackRatings.trackId, trackRatings.rating)
           .orderBy(desc(trackRatings.rating), desc(ratedPlays), desc(ratedLast))
-          .limit(rule.limit)
+          .limit(cap)
       }
     }
   })()
 
-  const ids = picked.map((row) => row.trackId)
-  const details = ids.length
-    ? await db
-        .select({ id: tracks.id, name: tracks.name, durationMs: tracks.durationMs, albumName: albums.name, thumbUrl: albums.thumbUrl })
-        .from(tracks)
-        .innerJoin(albums, eq(albums.id, tracks.albumId))
-        .where(inArray(tracks.id, ids))
-    : []
-  const byId = new Map(details.map((row) => [row.id, row]))
-  const artists = await loadTrackArtists(db, ids)
-
-  const [named] =
-    rule.genre === undefined ? [] : await db.select({ name: genres.name }).from(genres).where(eq(genres.id, rule.genre))
-  return {
-    suggestedName: named ? `${suggestName(rule)} · ${named.name}` : suggestName(rule),
-    tracks: picked.flatMap((row) => {
-      const track = byId.get(row.trackId)
-      if (!track) return []
-      return [
-        {
-          id: track.id,
-          name: track.name,
-          durationMs: track.durationMs,
-          album: { name: track.albumName, thumbUrl: track.thumbUrl },
-          artists: artists.get(track.id) ?? [],
-          playCount: row.playCount,
-          lastPlayedAt: toIso(row.lastPlayedAt),
-        },
-      ]
-    }),
-  }
+  return picked
 }
 
-function suggestName(rule: PlaylistRule): string {
+/** `counted`: the rule picks its `limit` of tracks; a step that only leaves tracks out (or in) takes every match. */
+function suggestName(rule: PlaylistRule, counted = true): string {
   switch (rule.kind) {
     case 'top':
-      return `Top ${rule.limit} · ${rangeLabels[rule.range]}`
+      return counted ? `Top ${rule.limit} · ${rangeLabels[rule.range]}` : `Most played · ${rangeLabels[rule.range]}`
     case 'recent':
       return `Recently played · ${rangeLabels[rule.range]}`
     case 'on_repeat':

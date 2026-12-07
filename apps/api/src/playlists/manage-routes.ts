@@ -5,7 +5,7 @@ import { createRouter, errorResponses, signedIn } from '../lib/openapi.ts'
 import { ArtistRef, IsoDateTime, jsonBody, jsonResponse } from '../lib/schemas.ts'
 import { spotifyErrorResponse } from '../spotify/errors.ts'
 import { EpisodeSummary } from '../podcasts/present.ts'
-import { episodeRule, evaluateEpisodeRule } from './episode-rules.ts'
+import { episodeRule, episodeSteps, evaluateEpisodeRule } from './episode-rules.ts'
 import {
   addItems as addPlaylistUris,
   addTracks,
@@ -20,7 +20,7 @@ import {
   retryUnsentMoves,
 } from './manage.ts'
 import { MoveOutOfRangeError, UnsavedMovesError } from './edits.ts'
-import { evaluateRule, playlistRule } from './rules.ts'
+import { evaluateRule, playlistRule, playlistSteps } from './rules.ts'
 
 const trackIds = z.array(z.string().min(1).max(64).openapi({ description: 'Spotify track id.' })).max(500)
 const episodeIds = z.array(z.string().min(1).max(64).openapi({ description: 'Spotify episode id.' })).max(500)
@@ -50,15 +50,19 @@ const writeErrors = errorResponses(
   'rate_limited',
 )
 
+/** Which part of a combined rule brought an item in: 0 for the first rule, else the step's 1-based index. */
+const Step = z.number().int().min(0).openapi({ description: 'The part that picked it: 0 for `rule`, else the 1-based index of its `steps` entry.' })
+
 const preview = createRoute({
   method: 'post',
   path: '/playlists/preview',
   tags: ['Playlists'],
   operationId: 'previewPlaylistRule',
   summary: 'Tracks a rule would pick',
-  description: 'Lets the user check the tracks before creating anything. Nothing is written.',
+  description:
+    'Lets the user check the tracks before creating anything. Nothing is written. `steps` combine further rules with the first: each `add` appends its picks, each `subtract` or `only` leaves tracks out of all of them.',
   security: signedIn,
-  request: { body: jsonBody(z.object({ rule: playlistRule })) },
+  request: { body: jsonBody(z.object({ rule: playlistRule, steps: playlistSteps })) },
   responses: {
     200: jsonResponse(
       z.object({
@@ -72,6 +76,7 @@ const preview = createRoute({
             artists: z.array(ArtistRef),
             playCount: z.number().int(),
             lastPlayedAt: IsoDateTime.nullable(),
+            step: Step,
           }),
         ),
       }),
@@ -89,9 +94,12 @@ const previewEpisodes = createRoute({
   summary: 'Episodes a rule would pick',
   description: 'The podcast counterpart of `/playlists/preview`: check the episodes before creating anything. Nothing is written.',
   security: signedIn,
-  request: { body: jsonBody(z.object({ rule: episodeRule })) },
+  request: { body: jsonBody(z.object({ rule: episodeRule, steps: episodeSteps })) },
   responses: {
-    200: jsonResponse(z.object({ suggestedName: z.string(), episodes: z.array(EpisodeSummary) }), 'The picked episodes and a suggested name.'),
+    200: jsonResponse(
+      z.object({ suggestedName: z.string(), episodes: z.array(EpisodeSummary.extend({ step: Step })) }),
+      'The picked episodes and a suggested name.',
+    ),
     ...errorResponses('invalid_request', 'unauthorized'),
   },
 })
@@ -246,13 +254,13 @@ export function playlistManageRoutes(deps: AppDeps) {
 
   return createRouter()
     .openapi({ ...preview, middleware: auth }, async (c) => {
-      const { rule } = c.req.valid('json')
-      return c.json(await evaluateRule(deps.db, c.var.user.id, rule, now()), 200)
+      const { rule, steps } = c.req.valid('json')
+      return c.json(await evaluateRule(deps.db, c.var.user.id, rule, now(), steps), 200)
     })
 
     .openapi({ ...previewEpisodes, middleware: auth }, async (c) => {
-      const { rule } = c.req.valid('json')
-      return c.json(await evaluateEpisodeRule(deps.db, c.var.user.id, rule, now()), 200)
+      const { rule, steps } = c.req.valid('json')
+      return c.json(await evaluateEpisodeRule(deps.db, c.var.user.id, rule, now(), steps), 200)
     })
 
     .openapi({ ...create, middleware: auth }, async (c) => {

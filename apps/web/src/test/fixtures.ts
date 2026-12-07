@@ -333,6 +333,7 @@ export const rulePreview: RulePreview = {
     artists,
     playCount,
     lastPlayedAt,
+    step: 0,
   })),
 }
 

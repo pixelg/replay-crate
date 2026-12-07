@@ -350,6 +350,51 @@ describe('playlist management', () => {
       expect((await preview({ kind: 'top_rated' })).tracks).toHaveLength(4)
     })
 
+    it('combines rules: + adds, − leaves out, & keeps only, and adding parts fill up to their size', async () => {
+      const combined = async (rule: Record<string, unknown>, steps: Array<{ op: string; rule: Record<string, unknown> }>) => {
+        const body = await json(await send('POST', '/api/v1/playlists/preview', { rule, steps }))
+        return { name: body.suggestedName, picks: body.tracks.map((t: { id: string; step: number }) => [t.id, t.step]) }
+      }
+      const top30 = { kind: 'top', range: '30d', limit: 5 }
+
+      expect(await combined(top30, [{ op: 'add', rule: { kind: 'forgotten', minPlays: 3, idleDays: 90 } }])).toEqual({
+        name: 'Top 5 · last 30 days + Forgotten favourites',
+        picks: [['a', 0], ['d', 0], ['b', 0], ['c', 1]],
+      })
+      // An added part brings only tracks the playlist doesn't have yet.
+      expect((await combined({ kind: 'recent', range: '7d' }, [{ op: 'add', rule: { kind: 'on_repeat' } }])).picks).toEqual([['d', 0], ['a', 0]])
+
+      // Subtracting leaves out every match, not just its first `limit`.
+      expect(await combined(top30, [{ op: 'subtract', rule: { kind: 'recent', range: '7d', limit: 5 } }])).toEqual({
+        name: 'Top 5 · last 30 days − Recently played · last 7 days',
+        picks: [['b', 0]],
+      })
+      expect((await combined({ kind: 'top', range: 'all', limit: 5 }, [{ op: 'subtract', rule: { kind: 'on_repeat' } }])).picks).toEqual([
+        ['c', 0],
+        ['b', 0],
+        ['d', 0],
+      ])
+      // A subtracted "top" names no count: it takes them all.
+      expect((await combined({ kind: 'on_repeat' }, [{ op: 'subtract', rule: { kind: 'top', range: '7d', limit: 5 } }])).name).toBe(
+        'On repeat − Most played · last 7 days',
+      )
+
+      for (const id of ['a', 'd']) {
+        await ctx.app.request(`/api/v1/tracks/${id}/rating`, {
+          method: 'PUT',
+          headers: { Cookie: cookie, Origin: ORIGIN, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ rating: 4 }),
+        })
+      }
+      expect(await combined({ kind: 'top', range: 'all', limit: 5 }, [{ op: 'only', rule: { kind: 'top_rated', minRating: 4 } }])).toEqual({
+        name: 'Top 5 · all time & Rated 4 stars and up',
+        picks: [['a', 0], ['d', 0]],
+      })
+
+      // Leaving the steps out is a single rule, as before.
+      expect((await preview(top30)).tracks.map((t: { step: number }) => t.step)).toEqual([0, 0, 0])
+    })
+
     it("narrows any rule to a genre: a track counts when any of its artists has it", async () => {
       // e: three plays this week, its second artist hip hop.
       ctx.advance(60_000)

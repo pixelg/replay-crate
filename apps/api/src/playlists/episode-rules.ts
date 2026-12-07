@@ -2,6 +2,7 @@ import { z } from '@hono/zod-openapi'
 import { schema, type Db } from '@replay-crate/db'
 import { and, desc, eq, gt, gte, inArray, isNotNull, max, or, sql } from 'drizzle-orm'
 import { loadEpisodeSummaries } from '../podcasts/present.ts'
+import { clampName, combine, MAX_STEPS, opSigns, stepOp, type StepOp } from './combine.ts'
 import { RANGES } from './rules.ts'
 
 // Ways to pick episodes for a new playlist, the podcast counterparts of `rules.ts`.
@@ -37,12 +38,54 @@ export const episodeRule = z
   .openapi('EpisodePlaylistRule')
 export type EpisodeRule = z.infer<typeof episodeRule>
 
-/** The episodes a rule picks, in playlist order, and a name to suggest. */
-export async function evaluateEpisodeRule(db: Db, userId: string, rule: EpisodeRule, now: Date) {
+/** Further rules combined with the first, in order (see `combine`). */
+export const episodeSteps = z.array(z.object({ op: stepOp, rule: episodeRule })).max(MAX_STEPS).default([])
+export type EpisodeStep = { op: StepOp; rule: EpisodeRule }
+
+/** The most episodes a new playlist may have (as many as creating one takes). */
+const MAX_EPISODES = 500
+/** A limit no user's listening reaches: every match. */
+const ALL = 1_000_000
+
+/** The episodes a rule, combined with any further steps, picks, in playlist order, and a name to suggest. */
+export async function evaluateEpisodeRule(db: Db, userId: string, rule: EpisodeRule, now: Date, steps: EpisodeStep[] = []) {
+  const picked = await combine(
+    rule,
+    steps,
+    async (each, limit) => (await pickEpisodes(db, userId, each, now, limit)).map((id) => ({ id })),
+    (each) => each.limit,
+    MAX_EPISODES,
+  )
+  const summaries = await loadEpisodeSummaries(db, userId, picked.map((item) => item.id))
+  const name = [suggestName(rule), ...steps.map((step) => `${opSigns[step.op]} ${suggestName(step.rule)}`)].join(' ')
+  return {
+    suggestedName: clampName(name),
+    episodes: picked.flatMap(({ id, step }) => {
+      const summary = summaries.get(id)
+      return summary ? [{ ...summary, step }] : []
+    }),
+  }
+}
+
+function suggestName(rule: EpisodeRule): string {
+  switch (rule.kind) {
+    case 'unfinished':
+      return rule.followedOnly ? 'Unfinished from your shows' : 'Unfinished episodes'
+    case 'newest_from_shows':
+      return 'New from your shows'
+    case 'recently_played':
+      return `Podcasts from ${rangeLabels[rule.range]}`
+    case 'top_rated':
+      return rule.minRating === 5 ? 'Five-star episodes' : `Top rated episodes (${rule.minRating}★ and up)`
+  }
+}
+
+/** A rule's episode ids in its own order: its `limit` of them, another number, or every match (`null`). */
+async function pickEpisodes(db: Db, userId: string, rule: EpisodeRule, now: Date, limit: number | null): Promise<string[]> {
+  const cap = limit ?? ALL
   const progressJoin = and(eq(episodeProgress.episodeId, episodes.id), eq(episodeProgress.userId, userId))
   const lastListen = max(episodeListens.endedAt)
   let ids: string[]
-  let suggestedName: string
   switch (rule.kind) {
     case 'unfinished': {
       const rows = await db
@@ -61,9 +104,8 @@ export async function evaluateEpisodeRule(db: Db, userId: string, rule: EpisodeR
         )
         .groupBy(episodes.id, episodeProgress.updatedAt)
         .orderBy(sql`${lastListen} desc nulls last`, desc(episodeProgress.updatedAt))
-        .limit(rule.limit)
+        .limit(cap)
       ids = rows.map((row) => row.id)
-      suggestedName = rule.followedOnly ? 'Unfinished from your shows' : 'Unfinished episodes'
       break
     }
     case 'newest_from_shows': {
@@ -81,9 +123,8 @@ export async function evaluateEpisodeRule(db: Db, userId: string, rule: EpisodeR
           ),
         )
         .orderBy(desc(episodes.releaseDate), episodes.name)
-        .limit(rule.limit)
+        .limit(cap)
       ids = rows.map((row) => row.id)
-      suggestedName = 'New from your shows'
       break
     }
     case 'recently_played': {
@@ -99,9 +140,8 @@ export async function evaluateEpisodeRule(db: Db, userId: string, rule: EpisodeR
         )
         .groupBy(episodeListens.episodeId)
         .orderBy(desc(lastListen))
-        .limit(rule.limit)
+        .limit(cap)
       ids = rows.map((row) => row.id)
-      suggestedName = `Podcasts from ${rangeLabels[rule.range]}`
       break
     }
     case 'top_rated': {
@@ -110,12 +150,10 @@ export async function evaluateEpisodeRule(db: Db, userId: string, rule: EpisodeR
         .from(episodeRatings)
         .where(and(eq(episodeRatings.userId, userId), gte(episodeRatings.rating, rule.minRating)))
         .orderBy(desc(episodeRatings.rating), desc(episodeRatings.updatedAt))
-        .limit(rule.limit)
+        .limit(cap)
       ids = rows.map((row) => row.id)
-      suggestedName = rule.minRating === 5 ? 'Five-star episodes' : `Top rated episodes (${rule.minRating}★ and up)`
       break
     }
   }
-  const summaries = await loadEpisodeSummaries(db, userId, ids)
-  return { suggestedName, episodes: ids.flatMap((id) => summaries.get(id) ?? []) }
+  return ids
 }

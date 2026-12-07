@@ -674,7 +674,7 @@ export interface paths {
         put?: never;
         /**
          * Tracks a rule would pick
-         * @description Lets the user check the tracks before creating anything. Nothing is written.
+         * @description Lets the user check the tracks before creating anything. Nothing is written. `steps` combine further rules with the first: each `add` appends its picks, each `subtract` or `only` leaves tracks out of all of them.
          */
         post: operations["previewPlaylistRule"];
         delete?: never;
@@ -4755,6 +4755,66 @@ export interface operations {
                         /** @default 50 */
                         limit?: number;
                     };
+                    /** @default [] */
+                    steps?: {
+                        /**
+                         * @description `add` appends the rule's picks (its own `limit`), `subtract` leaves out every item it matches, `only` keeps just the items it also matches. `subtract` and `only` apply to the whole playlist and ignore their `limit`.
+                         * @enum {string}
+                         */
+                        op: "add" | "subtract" | "only";
+                        rule: {
+                            /** @enum {string} */
+                            kind: "top";
+                            /**
+                             * @default 30d
+                             * @enum {string}
+                             */
+                            range?: "7d" | "30d" | "90d" | "1y" | "all";
+                            /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                            genre?: number;
+                            /** @default 50 */
+                            limit?: number;
+                        } | {
+                            /** @enum {string} */
+                            kind: "recent";
+                            /**
+                             * @default 7d
+                             * @enum {string}
+                             */
+                            range?: "7d" | "30d" | "90d" | "1y" | "all";
+                            /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                            genre?: number;
+                            /** @default 50 */
+                            limit?: number;
+                        } | {
+                            /** @enum {string} */
+                            kind: "on_repeat";
+                            /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                            genre?: number;
+                            /** @default 50 */
+                            limit?: number;
+                        } | {
+                            /** @enum {string} */
+                            kind: "forgotten";
+                            /** @default 5 */
+                            minPlays?: number;
+                            /** @default 90 */
+                            idleDays?: number;
+                            /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                            genre?: number;
+                            /** @default 50 */
+                            limit?: number;
+                        } | {
+                            /** @enum {string} */
+                            kind: "top_rated";
+                            /** @default 4 */
+                            minRating?: number;
+                            /** @description Only tracks with an artist of this genre (a `GenreRef` id). */
+                            genre?: number;
+                            /** @default 50 */
+                            limit?: number;
+                        };
+                    }[];
                 };
             };
         };
@@ -4782,6 +4842,8 @@ export interface operations {
                              * @example 2026-09-21T12:00:00.000Z
                              */
                             lastPlayedAt: string | null;
+                            /** @description The part that picked it: 0 for `rule`, else the 1-based index of its `steps` entry. */
+                            step: number;
                         }[];
                     };
                 };
@@ -4826,6 +4888,15 @@ export interface operations {
             content: {
                 "application/json": {
                     rule: components["schemas"]["EpisodePlaylistRule"];
+                    /** @default [] */
+                    steps?: {
+                        /**
+                         * @description `add` appends the rule's picks (its own `limit`), `subtract` leaves out every item it matches, `only` keeps just the items it also matches. `subtract` and `only` apply to the whole playlist and ignore their `limit`.
+                         * @enum {string}
+                         */
+                        op: "add" | "subtract" | "only";
+                        rule: components["schemas"]["EpisodePlaylistRule"];
+                    }[];
                 };
             };
         };
@@ -4838,7 +4909,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         suggestedName: string;
-                        episodes: components["schemas"]["EpisodeSummary"][];
+                        episodes: (components["schemas"]["EpisodeSummary"] & {
+                            /** @description The part that picked it: 0 for `rule`, else the 1-based index of its `steps` entry. */
+                            step: number;
+                        })[];
                     };
                 };
             };

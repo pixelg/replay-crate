@@ -7417,7 +7417,7 @@
         ],
         "operationId": "previewPlaylistRule",
         "summary": "Tracks a rule would pick",
-        "description": "Lets the user check the tracks before creating anything. Nothing is written.",
+        "description": "Lets the user check the tracks before creating anything. Nothing is written. `steps` combine further rules with the first: each `add` appends its picks, each `subtract` or `only` leaves tracks out of all of them.",
         "security": [
           {
             "session": []
@@ -7601,6 +7601,198 @@
                         ]
                       }
                     ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "enum": [
+                            "add",
+                            "subtract",
+                            "only"
+                          ],
+                          "description": "`add` appends the rule's picks (its own `limit`), `subtract` leaves out every item it matches, `only` keeps just the items it also matches. `subtract` and `only` apply to the whole playlist and ignore their `limit`."
+                        },
+                        "rule": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "top"
+                                  ]
+                                },
+                                "range": {
+                                  "type": "string",
+                                  "enum": [
+                                    "7d",
+                                    "30d",
+                                    "90d",
+                                    "1y",
+                                    "all"
+                                  ],
+                                  "default": "30d"
+                                },
+                                "genre": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
+                                },
+                                "limit": {
+                                  "type": "integer",
+                                  "minimum": 5,
+                                  "maximum": 200,
+                                  "default": 50
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "recent"
+                                  ]
+                                },
+                                "range": {
+                                  "type": "string",
+                                  "enum": [
+                                    "7d",
+                                    "30d",
+                                    "90d",
+                                    "1y",
+                                    "all"
+                                  ],
+                                  "default": "7d"
+                                },
+                                "genre": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
+                                },
+                                "limit": {
+                                  "type": "integer",
+                                  "minimum": 5,
+                                  "maximum": 200,
+                                  "default": 50
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "on_repeat"
+                                  ]
+                                },
+                                "genre": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
+                                },
+                                "limit": {
+                                  "type": "integer",
+                                  "minimum": 5,
+                                  "maximum": 200,
+                                  "default": 50
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "forgotten"
+                                  ]
+                                },
+                                "minPlays": {
+                                  "type": "integer",
+                                  "minimum": 2,
+                                  "maximum": 500,
+                                  "default": 5
+                                },
+                                "idleDays": {
+                                  "type": "integer",
+                                  "minimum": 7,
+                                  "maximum": 3650,
+                                  "default": 90
+                                },
+                                "genre": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
+                                },
+                                "limit": {
+                                  "type": "integer",
+                                  "minimum": 5,
+                                  "maximum": 200,
+                                  "default": 50
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "top_rated"
+                                  ]
+                                },
+                                "minRating": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 5,
+                                  "default": 4
+                                },
+                                "genre": {
+                                  "type": "integer",
+                                  "exclusiveMinimum": 0,
+                                  "description": "Only tracks with an artist of this genre (a `GenreRef` id)."
+                                },
+                                "limit": {
+                                  "type": "integer",
+                                  "minimum": 5,
+                                  "maximum": 200,
+                                  "default": 50
+                                }
+                              },
+                              "required": [
+                                "kind"
+                              ]
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "rule"
+                      ]
+                    },
+                    "maxItems": 5,
+                    "default": []
                   }
                 },
                 "required": [
@@ -7669,6 +7861,11 @@
                             ],
                             "format": "date-time",
                             "example": "2026-09-21T12:00:00.000Z"
+                          },
+                          "step": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "description": "The part that picked it: 0 for `rule`, else the 1-based index of its `steps` entry."
                           }
                         },
                         "required": [
@@ -7678,7 +7875,8 @@
                           "album",
                           "artists",
                           "playCount",
-                          "lastPlayedAt"
+                          "lastPlayedAt",
+                          "step"
                         ]
                       }
                     }
@@ -7749,6 +7947,32 @@
                 "properties": {
                   "rule": {
                     "$ref": "#/components/schemas/EpisodePlaylistRule"
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "op": {
+                          "type": "string",
+                          "enum": [
+                            "add",
+                            "subtract",
+                            "only"
+                          ],
+                          "description": "`add` appends the rule's picks (its own `limit`), `subtract` leaves out every item it matches, `only` keeps just the items it also matches. `subtract` and `only` apply to the whole playlist and ignore their `limit`."
+                        },
+                        "rule": {
+                          "$ref": "#/components/schemas/EpisodePlaylistRule"
+                        }
+                      },
+                      "required": [
+                        "op",
+                        "rule"
+                      ]
+                    },
+                    "maxItems": 5,
+                    "default": []
                   }
                 },
                 "required": [
@@ -7772,7 +7996,24 @@
                     "episodes": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/EpisodeSummary"
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/EpisodeSummary"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "step": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "description": "The part that picked it: 0 for `rule`, else the 1-based index of its `steps` entry."
+                              }
+                            },
+                            "required": [
+                              "step"
+                            ]
+                          }
+                        ]
                       }
                     }
                   },

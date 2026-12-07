@@ -37,6 +37,9 @@ export type EpisodeRulePreview = InferResponseType<ApiClient['playlists']['episo
 export type EpisodePlaylistRule = Parameters<ApiClient['playlists']['episode-preview']['$post']>[0]['json']['rule']
 export type PlaylistSyncResult = InferResponseType<ApiClient['playlists']['sync']['$post'], 200>
 export type RulePreview = InferResponseType<ApiClient['playlists']['preview']['$post'], 200>
+/** A further rule combined with a new playlist's first: `add`, `subtract` or `only`. */
+export type PlaylistStep = NonNullable<Parameters<ApiClient['playlists']['preview']['$post']>[0]['json']['steps']>[number]
+export type EpisodePlaylistStep = NonNullable<Parameters<ApiClient['playlists']['episode-preview']['$post']>[0]['json']['steps']>[number]
 export type SearchResponse = InferResponseType<ApiClient['search']['$get'], 200>
 export type SearchHit = SearchResponse['groups'][number]['hits'][number]
 export type SearchType = SearchHit['type']
@@ -370,9 +373,9 @@ export async function syncPlaylists(
 }
 
 /** Tracks a history rule would put in a new playlist, plus a suggested name. */
-export async function previewRule(api: ApiClient, rule: PlaylistRule): Promise<RulePreview> {
+export async function previewRule(api: ApiClient, rule: PlaylistRule, steps: PlaylistStep[] = []): Promise<RulePreview> {
   const endpoint = 'POST /api/v1/playlists/preview'
-  return expectOk(await send(endpoint, () => api.playlists.preview.$post({ json: { rule } })), endpoint)
+  return expectOk(await send(endpoint, () => api.playlists.preview.$post({ json: { rule, steps } })), endpoint)
 }
 
 export async function createPlaylist(
@@ -398,9 +401,13 @@ export async function removeFromPlaylist(api: ApiClient, playlistId: string, tra
 }
 
 /** Podcast episodes a rule would put in a new playlist, plus a suggested name. */
-export async function previewEpisodeRule(api: ApiClient, rule: EpisodePlaylistRule): Promise<EpisodeRulePreview> {
+export async function previewEpisodeRule(
+  api: ApiClient,
+  rule: EpisodePlaylistRule,
+  steps: EpisodePlaylistStep[] = [],
+): Promise<EpisodeRulePreview> {
   const endpoint = 'POST /api/v1/playlists/episode-preview'
-  return expectOk(await send(endpoint, () => api.playlists['episode-preview'].$post({ json: { rule } })), endpoint)
+  return expectOk(await send(endpoint, () => api.playlists['episode-preview'].$post({ json: { rule, steps } })), endpoint)
 }
 
 export async function addEpisodesToPlaylist(api: ApiClient, playlistId: string, episodeIds: string[], position?: number) {

@@ -250,7 +250,10 @@ export const handlers = {
     http.delete('/api/v1/playlists/{id}/episodes', ({ response }) => response(200).json({ ok: true })),
     http.put('/api/v1/playlists/{id}/items/move', ({ response }) => response(200).json({ ok: true })),
     http.post('/api/v1/playlists/episode-preview', ({ response }) =>
-      response(200).json({ suggestedName: 'Unfinished episodes', episodes: [episodes.digging, episodes.breakbeat] }),
+      response(200).json({
+        suggestedName: 'Unfinished episodes',
+        episodes: [episodes.digging, episodes.breakbeat].map((episode) => ({ ...episode, step: 0 })),
+      }),
     ),
   ],
   // The same numbers for any range or period, echoing which one was asked for.

@@ -476,7 +476,7 @@ export const NewPodcastPlaylistFromFollowedShows = meta.story({
         episodeRules(rule)
         return response(200).json({
           suggestedName: rule.kind === 'unfinished' && rule.followedOnly ? 'Unfinished from your shows' : 'Unfinished episodes',
-          episodes: [episodes.digging],
+          episodes: [{ ...episodes.digging, step: 0 }],
         })
       }),
     )
@@ -492,6 +492,41 @@ export const NewPodcastPlaylistFromFollowedShows = meta.story({
     // Only Unfinished has it.
     await userEvent.click(main.getByRole('button', { name: 'Recently played' }))
     await expect(main.queryByRole('checkbox', { name: 'Only shows you follow' })).toBeNull()
+  },
+})
+
+/** Steps combine episode rules as they do track rules: here, new episodes added after the unfinished ones. */
+export const NewPodcastPlaylistCombined = meta.story({
+  args: { path: '/playlists/new' },
+  beforeEach({ msw }) {
+    inPodcastMode()
+    episodeRules.mockClear()
+    msw.use(
+      http.post('/api/v1/playlists/episode-preview', async ({ request, response }) => {
+        const { rule, steps = [] } = await request.json()
+        episodeRules({ rule, steps })
+        return response(200).json({
+          suggestedName: steps.length ? 'Unfinished episodes + New from your shows' : 'Unfinished episodes',
+          episodes: [{ ...episodes.digging, step: 0 }, ...(steps.length ? [{ ...episodes.breakbeat, step: 1 }] : [])],
+        })
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    const main = within(await canvas.findByRole('main'))
+    await userEvent.click(await main.findByRole('button', { name: 'Add' }))
+    const step = within(await main.findByRole('listitem', { name: 'Step 2: Add' }))
+    await expect(step.getByRole('combobox', { name: 'Step 2 type' })).toHaveTextContent('New from your shows')
+    await userEvent.click(step.getByRole('button', { name: 'A month' }))
+    await waitFor(() =>
+      expect(episodeRules).toHaveBeenLastCalledWith({
+        rule: { kind: 'unfinished', limit: 25, followedOnly: false },
+        steps: [{ op: 'add', rule: { kind: 'newest_from_shows', days: 30, limit: 25 } }],
+      }),
+    )
+    const preview = within(await main.findByRole('region', { name: 'Preview' }))
+    await expect(await preview.findByText('+ New from your shows')).toBeVisible()
+    await expect(main.getByRole('button', { name: 'Create with 2 episodes' })).toBeEnabled()
   },
 })
 

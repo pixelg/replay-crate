@@ -710,6 +710,104 @@ export const NewPlaylistOfAGenre = meta.story({
   },
 })
 
+/** The fixture preview, its last track brought in by an added step when there is one. */
+const combinedPreview = (steps: Array<{ op: string }>) => {
+  const adds = steps.some((step) => step.op === 'add')
+  return {
+    ...rulePreview,
+    suggestedName: adds ? 'Top 50 · last 30 days + Rated 4 stars and up' : rulePreview.suggestedName,
+    tracks: rulePreview.tracks.map((track, index) => ({ ...track, step: adds && index === 2 ? 1 : 0 })),
+  }
+}
+
+/** Further steps add tracks, leave them out or keep only some; the preview tags what each added step brought. */
+export const NewPlaylistCombined = meta.story({
+  args: { path: '/playlists/new' },
+  beforeEach({ msw }) {
+    ruleRequests.mockClear()
+    requests.mockClear()
+    msw.use(
+      http.post('/api/v1/playlists/preview', async ({ request }) => {
+        const { rule, steps = [] } = await request.json()
+        ruleRequests({ rule, steps })
+        return HttpResponse.json(combinedPreview(steps))
+      }),
+      http.post('/api/v1/playlists', async ({ request }) => {
+        requests(await request.json())
+        return HttpResponse.json({ id: 'p1', unavailable: { trackIds: [], episodeIds: [] } }, { status: 201 })
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    const top = { kind: 'top', range: '30d', limit: 50 }
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add' }))
+    const added = within(await canvas.findByRole('listitem', { name: 'Step 2: Add' }))
+    await expect(added.getByRole('combobox', { name: 'Step 2 type' })).toHaveTextContent('Top rated')
+    await waitFor(() =>
+      expect(ruleRequests).toHaveBeenLastCalledWith({ rule: top, steps: [{ op: 'add', rule: { kind: 'top_rated', minRating: 4, limit: 25 } }] }),
+    )
+    await expect(await canvas.findByText('+ Top rated')).toBeVisible()
+    await waitFor(() => expect(canvas.getByRole('textbox', { name: 'Name' })).toHaveValue('Top 50 · last 30 days + Rated 4 stars and up'))
+
+    // Subtracting has no size of its own: it takes every match.
+    await userEvent.click(canvas.getByRole('button', { name: 'Subtract' }))
+    const subtracted = within(await canvas.findByRole('listitem', { name: 'Step 3: Subtract' }))
+    await expect(subtracted.getByRole('combobox', { name: 'Step 3 type' })).toHaveTextContent('Recently played')
+    await expect(subtracted.queryByRole('group', { name: 'Step 3 number of tracks' })).toBeNull()
+    await userEvent.click(subtracted.getByRole('button', { name: '30 days' }))
+    await waitFor(() =>
+      expect(ruleRequests).toHaveBeenLastCalledWith({
+        rule: top,
+        steps: [
+          { op: 'add', rule: { kind: 'top_rated', minRating: 4, limit: 25 } },
+          { op: 'subtract', rule: { kind: 'recent', range: '30d', limit: 25 } },
+        ],
+      }),
+    )
+
+    // The genre narrows every step.
+    await userEvent.click(canvas.getByRole('combobox', { name: 'Genre' }))
+    await userEvent.click(await screen.findByRole('option', { name: /^hip hop/ }))
+    await waitFor(() =>
+      expect(ruleRequests).toHaveBeenLastCalledWith({
+        rule: { ...top, genre: genre.hipHop.id },
+        steps: [
+          { op: 'add', rule: { kind: 'top_rated', minRating: 4, limit: 25, genre: genre.hipHop.id } },
+          { op: 'subtract', rule: { kind: 'recent', range: '30d', limit: 25, genre: genre.hipHop.id } },
+        ],
+      }),
+    )
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Remove step 2' }))
+    await expect(canvas.queryByRole('listitem', { name: 'Step 2: Add' })).toBeNull()
+    await expect(await canvas.findByRole('listitem', { name: 'Step 2: Subtract' })).toBeVisible()
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Create with 3 tracks' }))
+    await waitFor(() => expect(requests).toHaveBeenCalledWith({ name: 'Top 50 · last 30 days', trackIds: ['t4', 't1', 't2'] }))
+  },
+})
+
+/** A playlist of three steps on a phone. */
+export const NewPlaylistCombinedMobile = meta.story({
+  args: { path: '/playlists/new' },
+  globals: { viewport: { value: 'mobile2', isRotated: false } },
+  beforeEach({ msw }) {
+    msw.use(
+      http.post('/api/v1/playlists/preview', async ({ request }) => {
+        const { steps = [] } = await request.json()
+        return HttpResponse.json(combinedPreview(steps))
+      }),
+    )
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Only if also' }))
+    await expect(await canvas.findByRole('listitem', { name: 'Step 3: Only if also' })).toBeVisible()
+    await expect(await canvas.findByText('+ Top rated')).toBeVisible()
+  },
+})
+
 export const NewPlaylistBeforeGenres = meta.story({
   args: { path: '/playlists/new' },
   beforeEach({ msw }) {

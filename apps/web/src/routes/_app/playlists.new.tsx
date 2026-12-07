@@ -14,6 +14,7 @@ import { cn } from 'cn'
 import { useState, type ReactNode } from 'react'
 import { AlbumArt } from '../../components/album-art.tsx'
 import { EmptyState } from '../../components/empty-state.tsx'
+import { StepList, StepTag } from '../../components/playlist-steps.tsx'
 import { InlineError } from '../../components/inline-error.tsx'
 import { PageHeader } from '../../components/page-header.tsx'
 import { Button } from '../../components/ui/button.tsx'
@@ -22,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { TextField } from '../../components/ui/text-field.tsx'
 import { api } from '../../lib/api.ts'
 import { useMode } from '../../lib/mode.ts'
+import { useSteps, type StepOp } from '../../lib/playlist-steps.ts'
 import { formatRelease } from '../../lib/podcast-format.ts'
 import { useCreatePlaylist } from '../../lib/use-create-playlist.ts'
 
@@ -75,8 +77,13 @@ const sizes = [
   { value: '50', label: '50' },
   { value: '100', label: '100' },
 ] as const
+type Size = (typeof sizes)[number]['value']
 
 function toRule(kind: Kind, range: Range, limit: number, minRating: number, genre: number | undefined): PlaylistRule | null {
+  return kind === 'empty' ? null : ruleFor(kind, range, limit, minRating, genre)
+}
+
+function ruleFor(kind: PlaylistRule['kind'], range: Range, limit: number, minRating: number, genre: number | undefined): PlaylistRule {
   const only = genre === undefined ? {} : { genre }
   switch (kind) {
     case 'top':
@@ -88,25 +95,41 @@ function toRule(kind: Kind, range: Range, limit: number, minRating: number, genr
       return { kind, minPlays: 5, idleDays: 90, limit, ...only }
     case 'top_rated':
       return { kind, minRating, limit, ...only }
-    case 'empty':
-      return null
   }
 }
+
+/** The types a further step can be: any but Empty. */
+const stepKinds = kinds.filter((kind): kind is Exclude<(typeof kinds)[number], { value: 'empty' }> => kind.value !== 'empty')
+type StepOptions = { range: Range; minRating: MinRating; size: Size }
+
+/** A new step's type: something worth adding, or to leave out what was just played. */
+const startStep = (op: StepOp) =>
+  ({ kind: op === 'subtract' ? 'recent' : 'top_rated', range: '7d', minRating: '4', size: '25' }) as const satisfies {
+    kind: PlaylistRule['kind']
+  } & StepOptions
+
+const labelOf = <K extends string,>(list: ReadonlyArray<{ value: K; label: string }>, kind: K) =>
+  list.find((each) => each.value === kind)?.label
 
 /** Build a playlist from listening history (or an empty one), preview it, then create it on Spotify. */
 function NewPlaylistPage() {
   const [kind, setKind] = useState<Kind>('top')
   const [range, setRange] = useState<Range>('30d')
   const [minRating, setMinRating] = useState<MinRating>('4')
-  const [size, setSize] = useState<(typeof sizes)[number]['value']>('50')
+  const [size, setSize] = useState<Size>('50')
   const [name, setName] = useState<string | null>(null)
   const [genre, setGenre] = useState<number | undefined>(undefined)
   const { data: genres } = useQuery(genresQueryOptions(api))
+  const { steps, add, update, remove } = useSteps<PlaylistRule['kind'], StepOptions>(startStep)
 
   const rule = toRule(kind, range, Number(size), Number(minRating), genre)
+  // The genre narrows every step, as it does the first.
+  const stepRules = rule
+    ? steps.map((step) => ({ op: step.op, rule: ruleFor(step.kind, step.range, Number(step.size), Number(step.minRating), genre) }))
+    : []
   const preview = useQuery({
-    queryKey: ['rule-preview', rule],
-    queryFn: () => previewRule(api, rule!),
+    queryKey: ['rule-preview', rule, stepRules],
+    queryFn: () => previewRule(api, rule!, stepRules),
     enabled: rule !== null,
     placeholderData: keepPreviousData,
   })
@@ -139,13 +162,44 @@ function NewPlaylistPage() {
                 <Segmented label="Time range" value={range} onChange={setRange} options={ranges} />
               </OptionRow>
             )}
-            {kind !== 'empty' && <GenrePicker genres={genres} value={genre} onChange={setGenre} />}
             {kind !== 'empty' && (
               <OptionRow label="Tracks">
                 <Segmented label="Number of tracks" value={size} onChange={setSize} options={sizes} />
               </OptionRow>
             )}
           </TypeList>
+
+          {kind !== 'empty' && (
+            <>
+              <StepList steps={steps} kinds={stepKinds} noun="tracks" onAdd={add} onChange={update} onRemove={remove}>
+                {(step, label) => (
+                  <>
+                    {step.kind === 'top_rated' && (
+                      <OptionRow label="Rating">
+                        <Segmented
+                          label={`${label} minimum rating`}
+                          value={step.minRating}
+                          onChange={(minRating) => update(step.key, { minRating })}
+                          options={minRatings}
+                        />
+                      </OptionRow>
+                    )}
+                    {(step.kind === 'top' || step.kind === 'recent') && (
+                      <OptionRow label="Range">
+                        <Segmented label={`${label} time range`} value={step.range} onChange={(range) => update(step.key, { range })} options={ranges} />
+                      </OptionRow>
+                    )}
+                    {step.op === 'add' && (
+                      <OptionRow label="Tracks">
+                        <Segmented label={`${label} number of tracks`} value={step.size} onChange={(size) => update(step.key, { size })} options={sizes} />
+                      </OptionRow>
+                    )}
+                  </>
+                )}
+              </StepList>
+              <GenrePicker genres={genres} value={genre} onChange={setGenre} every={steps.length > 0} />
+            </>
+          )}
 
           <section className="flex flex-col gap-4 border-t border-border pt-6" aria-label="Details">
             <TextField
@@ -166,7 +220,16 @@ function NewPlaylistPage() {
           </section>
 
         </div>
-        {rule ? <Preview tracks={tracks} isLoading={preview.isPending} error={preview.error} /> : <div aria-hidden className="hidden xl:block" />}
+        {rule ? (
+          <Preview
+            tracks={tracks}
+            isLoading={preview.isPending}
+            error={preview.error}
+            stepLabels={steps.map((step) => (step.op === 'add' ? labelOf(stepKinds, step.kind) : undefined))}
+          />
+        ) : (
+          <div aria-hidden className="hidden xl:block" />
+        )}
       </div>
     </div>
   )
@@ -180,10 +243,13 @@ function GenrePicker({
   genres,
   value,
   onChange,
+  every,
 }: {
   genres: Array<{ id: number; name: string; playCount: number }> | undefined
   value: number | undefined
   onChange: (genre: number | undefined) => void
+  /** There are further steps, which the genre narrows too. */
+  every: boolean
 }) {
   const items = [
     { value: 'all', label: 'All genres' },
@@ -210,6 +276,7 @@ function GenrePicker({
           ))}
         </SelectContent>
       </Select>
+      {every && !none && <span className="text-xs text-muted-foreground">For every step</span>}
       {none && <span className="basis-full text-xs text-muted-foreground">Genres fill in as Replay Crate looks up your artists.</span>}
     </OptionRow>
   )
@@ -301,6 +368,8 @@ const newWithin = [
   { value: '30', label: 'A month' },
 ] as const
 
+type NewWithin = (typeof newWithin)[number]['value']
+
 function toEpisodeRule(
   kind: EpisodeKind,
   range: Range,
@@ -309,6 +378,17 @@ function toEpisodeRule(
   days: number,
   followedOnly: boolean,
 ): EpisodePlaylistRule | null {
+  return kind === 'empty' ? null : episodeRuleFor(kind, range, limit, minRating, days, followedOnly)
+}
+
+function episodeRuleFor(
+  kind: EpisodePlaylistRule['kind'],
+  range: Range,
+  limit: number,
+  minRating: number,
+  days: number,
+  followedOnly: boolean,
+): EpisodePlaylistRule {
   switch (kind) {
     case 'unfinished':
       return { kind, limit, followedOnly }
@@ -318,25 +398,46 @@ function toEpisodeRule(
       return { kind, range, limit }
     case 'top_rated':
       return { kind, minRating, limit }
-    case 'empty':
-      return null
   }
 }
+
+const episodeStepKinds = episodeKinds.filter(
+  (kind): kind is Exclude<(typeof episodeKinds)[number], { value: 'empty' }> => kind.value !== 'empty',
+)
+type EpisodeStepOptions = { range: Range; minRating: MinRating; size: Size; days: NewWithin; followedOnly: boolean }
+
+/** A new step's type: new episodes to add, what was just heard to leave out, or the ones rated well. */
+const startEpisodeStep = (op: StepOp) =>
+  ({
+    kind: op === 'add' ? 'newest_from_shows' : op === 'subtract' ? 'recently_played' : 'top_rated',
+    range: '7d',
+    minRating: '4',
+    size: '25',
+    days: '14',
+    followedOnly: false,
+  }) as const satisfies { kind: EpisodePlaylistRule['kind'] } & EpisodeStepOptions
 
 /** Podcast mode: a playlist of episodes, from where you are in them, your shows, or your ratings. */
 function NewEpisodePlaylistPage() {
   const [kind, setKind] = useState<EpisodeKind>('unfinished')
   const [range, setRange] = useState<Range>('7d')
   const [minRating, setMinRating] = useState<MinRating>('4')
-  const [days, setDays] = useState<(typeof newWithin)[number]['value']>('14')
-  const [size, setSize] = useState<(typeof sizes)[number]['value']>('25')
+  const [days, setDays] = useState<NewWithin>('14')
+  const [size, setSize] = useState<Size>('25')
   const [name, setName] = useState<string | null>(null)
   const [followedOnly, setFollowedOnly] = useState(false)
+  const { steps, add, update, remove } = useSteps<EpisodePlaylistRule['kind'], EpisodeStepOptions>(startEpisodeStep)
 
   const rule = toEpisodeRule(kind, range, Number(size), Number(minRating), Number(days), followedOnly)
+  const stepRules = rule
+    ? steps.map((step) => ({
+        op: step.op,
+        rule: episodeRuleFor(step.kind, step.range, Number(step.size), Number(step.minRating), Number(step.days), step.followedOnly),
+      }))
+    : []
   const preview = useQuery({
-    queryKey: ['episode-rule-preview', rule],
-    queryFn: () => previewEpisodeRule(api, rule!),
+    queryKey: ['episode-rule-preview', rule, stepRules],
+    queryFn: () => previewEpisodeRule(api, rule!, stepRules),
     enabled: rule !== null,
     placeholderData: keepPreviousData,
   })
@@ -391,6 +492,53 @@ function NewEpisodePlaylistPage() {
             )}
           </TypeList>
 
+          {kind !== 'empty' && (
+            <StepList steps={steps} kinds={episodeStepKinds} noun="episodes" onAdd={add} onChange={update} onRemove={remove}>
+              {(step, label) => (
+                <>
+                  {step.kind === 'top_rated' && (
+                    <OptionRow label="Rating">
+                      <Segmented
+                        label={`${label} minimum rating`}
+                        value={step.minRating}
+                        onChange={(minRating) => update(step.key, { minRating })}
+                        options={minRatings}
+                      />
+                    </OptionRow>
+                  )}
+                  {step.kind === 'recently_played' && (
+                    <OptionRow label="Range">
+                      <Segmented label={`${label} time range`} value={step.range} onChange={(range) => update(step.key, { range })} options={ranges} />
+                    </OptionRow>
+                  )}
+                  {step.kind === 'newest_from_shows' && (
+                    <OptionRow label="Released">
+                      <Segmented label={`${label} released within`} value={step.days} onChange={(days) => update(step.key, { days })} options={newWithin} />
+                    </OptionRow>
+                  )}
+                  {step.kind === 'unfinished' && (
+                    <OptionRow label="Shows">
+                      <label className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={step.followedOnly}
+                          onChange={(event) => update(step.key, { followedOnly: event.target.checked })}
+                          className="size-4 accent-primary"
+                        />
+                        Only shows you follow
+                      </label>
+                    </OptionRow>
+                  )}
+                  {step.op === 'add' && (
+                    <OptionRow label="Episodes">
+                      <Segmented label={`${label} number of episodes`} value={step.size} onChange={(size) => update(step.key, { size })} options={sizes} />
+                    </OptionRow>
+                  )}
+                </>
+              )}
+            </StepList>
+          )}
+
           <section className="flex flex-col gap-4 border-t border-border pt-6" aria-label="Details">
             <TextField label="Name" value={name ?? suggestedName} onChange={(event) => setName(event.target.value)} maxLength={100} />
             <p className="text-xs text-muted-foreground">
@@ -409,7 +557,12 @@ function NewEpisodePlaylistPage() {
 
         </div>
         {rule ? (
-          <EpisodePreview episodes={episodes} isLoading={preview.isPending} error={preview.error} />
+          <EpisodePreview
+            episodes={episodes}
+            isLoading={preview.isPending}
+            error={preview.error}
+            stepLabels={steps.map((step) => (step.op === 'add' ? labelOf(episodeStepKinds, step.kind) : undefined))}
+          />
         ) : (
           <div aria-hidden className="hidden xl:block" />
         )}
@@ -418,7 +571,18 @@ function NewEpisodePlaylistPage() {
   )
 }
 
-function EpisodePreview({ episodes, isLoading, error }: { episodes: EpisodeRulePreview['episodes']; isLoading: boolean; error: unknown }) {
+function EpisodePreview({
+  episodes,
+  isLoading,
+  error,
+  stepLabels,
+}: {
+  episodes: EpisodeRulePreview['episodes']
+  isLoading: boolean
+  error: unknown
+  /** Each further step's type, for an adding step; tags the episodes it brought in. */
+  stepLabels: ReadonlyArray<string | undefined>
+}) {
   if (error) return <InlineError error={error} action="Loading the preview" />
   if (isLoading) return <p className="text-sm text-muted-foreground">Finding episodes…</p>
   if (!episodes.length) {
@@ -440,6 +604,7 @@ function EpisodePreview({ episodes, isLoading, error }: { episodes: EpisodeRuleP
               <p className="truncate text-sm font-medium">{episode.name}</p>
               <p className="truncate text-xs text-muted-foreground">{episode.show.name}</p>
             </div>
+            <StepTag step={episode.step} labels={stepLabels} />
             <span className="shrink-0 text-xs text-muted-foreground">{formatRelease(episode.releaseDate)}</span>
           </li>
         ))}
@@ -448,7 +613,18 @@ function EpisodePreview({ episodes, isLoading, error }: { episodes: EpisodeRuleP
   )
 }
 
-function Preview({ tracks, isLoading, error }: { tracks: RulePreview['tracks']; isLoading: boolean; error: unknown }) {
+function Preview({
+  tracks,
+  isLoading,
+  error,
+  stepLabels,
+}: {
+  tracks: RulePreview['tracks']
+  isLoading: boolean
+  error: unknown
+  /** Each further step's type, for an adding step; tags the tracks it brought in. */
+  stepLabels: ReadonlyArray<string | undefined>
+}) {
   if (error) return <InlineError error={error} action="Loading the preview" />
   if (isLoading) return <p className="text-sm text-muted-foreground">Finding tracks…</p>
   if (!tracks.length) {
@@ -470,6 +646,7 @@ function Preview({ tracks, isLoading, error }: { tracks: RulePreview['tracks']; 
               <p className="truncate text-sm font-medium">{track.name}</p>
               <p className="truncate text-xs text-muted-foreground">{track.artists.map((artist) => artist.name).join(', ')}</p>
             </div>
+            <StepTag step={track.step} labels={stepLabels} />
             <span className="shrink-0 text-sm tabular-nums">
               {track.playCount} {track.playCount === 1 ? 'play' : 'plays'}
             </span>

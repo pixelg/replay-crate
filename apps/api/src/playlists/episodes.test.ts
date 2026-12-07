@@ -151,6 +151,22 @@ describe('episode playlists', () => {
       expect((await preview({ kind: 'top_rated', minRating: 3 })).ids).toEqual(['talk', 'chat'])
     })
 
+    it('combines rules the way track playlists do', async () => {
+      await listen('chat', '2026-09-19T10:00:00Z')
+      await listen('talk', '2026-09-18T10:00:00Z')
+      expect((await send('PUT', '/episodes/talk/rating', { rating: 5 })).status).toBe(200)
+      const combined = async (rule: unknown, steps: unknown) => {
+        const body = await json(await send('POST', '/playlists/episode-preview', { rule, steps }))
+        return { name: body.suggestedName, picks: body.episodes.map((e: { id: string; step: number }) => [e.id, e.step]) }
+      }
+      expect(await combined({ kind: 'top_rated' }, [{ op: 'add', rule: { kind: 'recently_played', range: 'all' } }])).toEqual({
+        name: 'Top rated episodes (4★ and up) + Podcasts from all time',
+        picks: [['talk', 0], ['chat', 1]],
+      })
+      expect((await combined({ kind: 'recently_played', range: 'all' }, [{ op: 'subtract', rule: { kind: 'top_rated' } }])).picks).toEqual([['chat', 0]])
+      expect((await combined({ kind: 'recently_played', range: 'all' }, [{ op: 'only', rule: { kind: 'top_rated' } }])).picks).toEqual([['talk', 0]])
+    })
+
     it("picks the newest unfinished episodes of the shows you follow", async () => {
       ctx.library.followShow(talk.show, talk, chat)
       expect((await send('POST', '/shows/sync')).status).toBe(200)
